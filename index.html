@@ -61,6 +61,12 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
 #pointBtn{flex:1;padding:14px;font-size:16px;background:#1d3a2a;border-color:var(--ok);user-select:none;-webkit-user-select:none}
 #pointBtn.active{background:var(--ok);color:#000}
 #legendBtn{background:rgba(18,26,48,.9)}
+#arPoints{position:absolute;inset:0;pointer-events:none;z-index:5}
+.apDot{position:absolute;transform:translate(-50%,-50%);padding:3px 6px;font-size:11px;font-weight:700;color:#fff;background:rgba(0,0,0,.6);border:1px solid #8ab4ff;border-radius:8px;pointer-events:auto;white-space:nowrap}
+.apDot.sel{background:#3ddc84;color:#000;border-color:#3ddc84}
+#arList{position:absolute;left:8px;right:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 64px);max-height:45%;overflow-y:auto;background:rgba(0,0,0,.85);border-radius:10px;padding:6px;z-index:12}
+.arRow{display:block;width:100%;text-align:left;margin:4px 0;font-size:14px;padding:8px 10px}
+.arRow.sel{background:#1d3a2a;border-color:#3ddc84}
 </style>
 </head>
 <body>
@@ -153,6 +159,7 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
 <div id="ar">
   <video id="video" playsinline muted></video>
   <canvas id="trail"></canvas>
+  <div id="arPoints"></div>
   <div id="crosshair"><span class="tick t"></span><span class="tick b"></span><span class="tick l"></span><span class="tick r"></span><span class="dot"></span></div>
   <div id="marker"></div>
   <div id="distLabel"></div>
@@ -187,8 +194,10 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
     </div>
   </div>
   <div id="legend" style="display:none">Passato: verde a terra, viola in alto · Salita prevista: blu tratteggiato · Discesa prevista: arancio tratteggiato · Rosa: scoppio · Verde chiaro: decollo · Giallo: atterraggio dall'ultimo dato · Linea chiara tratteggiata: orizzonte</div>
+  <div id="arList" style="display:none"></div>
   <div id="arBottom">
     <button id="pointBtn">Suono: ON</button>
+    <button id="arListBtn">Palloni</button>
     <button id="legendBtn">Legenda</button>
   </div>
 </div>
@@ -1312,6 +1321,7 @@ function loop() {
   const inAR = $("ar").style.display === "block";
   const az = camAz(), el = camEl();
   const live = $("source").value === "live";
+  if (inAR && arListOpen && Date.now() - lastArList > 1000) { lastArList = Date.now(); buildArList(); }
 
   if (chosen && ((!live) || viewTs !== null || playTimer) && performance.now() - lastTrailBuild > 250) buildTrail();
 
@@ -1326,9 +1336,11 @@ function loop() {
     $("calSunBtn").style.display = s.el >= 5 ? "block" : "none";
     $("calMoonBtn").style.display = m.el >= 5 ? "block" : "none";
     drawTrail(az, el);
+    drawAirDots(az, el);
   } else {
     $("calSunBtn").style.display = "none"; $("calMoonBtn").style.display = "none";
     trailCtx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+    hideAirDots();
   }
 
   if (!p || az == null) { lastBeepErr = null; soundFor(null); $("arrowWrap").style.display = "none"; return; }
@@ -1433,6 +1445,69 @@ $("legendBtn").addEventListener("click", () => {
   const l = $("legend");
   l.style.display = l.style.display === "none" ? "block" : "none";
 });
+
+// ===== Palloni selezionabili dalla AR =====
+let arListOpen = false, lastArList = 0;
+const apDots = {};
+function visibleBalloons() {
+  const maxKm = Number($("radiusSel").value);
+  const out = [];
+  const now = Date.now();
+  for (const s of Object.keys(sondes)) {
+    const d = sondes[s];
+    if (now - d.ts > FRESH_MS) continue;
+    const g = aimTo(d.lat, d.lon, d.alt);
+    if (g.el <= 0) continue;
+    if (maxKm > 0 && g.slant / 1000 > maxKm) continue;
+    out.push({ s, g, d });
+  }
+  out.sort((a, b) => a.g.slant - b.g.slant);
+  return out;
+}
+function drawAirDots(az, el) {
+  const box = $("arPoints");
+  const seen = new Set();
+  for (const { s, d } of visibleBalloons()) {
+    const p = projAim(d.lat, d.lon, d.alt, az, el);
+    if (!p || !onScreenPt(p)) continue;
+    seen.add(s);
+    let dot = apDots[s];
+    if (!dot) {
+      dot = document.createElement("div");
+      dot.className = "apDot";
+      dot.textContent = s;
+      dot.onclick = () => selectFromAR(s);
+      box.appendChild(dot);
+      apDots[s] = dot;
+    }
+    dot.style.left = p.x + "px";
+    dot.style.top = p.y + "px";
+    dot.style.display = "block";
+    dot.classList.toggle("sel", s === chosen);
+  }
+  for (const s of Object.keys(apDots)) if (!seen.has(s)) apDots[s].style.display = "none";
+}
+function hideAirDots() {
+  for (const s of Object.keys(apDots)) apDots[s].style.display = "none";
+}
+function buildArList() {
+  const box = $("arList");
+  const list = visibleBalloons();
+  box.innerHTML = list.length
+    ? list.map(({ s, g }) => `<button class="arRow${s === chosen ? " sel" : ""}" data-s="${s}">${s} · ${(g.slant / 1000).toFixed(0)} km · az ${g.az.toFixed(0)}° · el ${g.el.toFixed(1)}°</button>`).join("")
+    : '<div class="dim">Nessun pallone nel raggio scelto.</div>';
+  box.querySelectorAll(".arRow").forEach(b => b.onclick = () => selectFromAR(b.dataset.s));
+}
+function selectFromAR(s) {
+  chooseBalloon(s);
+  arListOpen = false;
+  $("arList").style.display = "none";
+}
+$("arListBtn").onclick = () => {
+  arListOpen = !arListOpen;
+  $("arList").style.display = arListOpen ? "block" : "none";
+  if (arListOpen) { buildArList(); lastArList = Date.now(); }
+};
 
 $("startBtn").onclick = startSensors;
 $("refreshBtn").onclick = refresh;
