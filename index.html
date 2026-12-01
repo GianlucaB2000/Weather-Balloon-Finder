@@ -76,9 +76,9 @@ pre{white-space:pre-wrap;word-break:break-all;font-size:11px;color:var(--dim);ma
 </div>
 
 <div class="card">
-  <div class="row"><b>Palloni (ultime 24 ore)</b> <button id="refreshBtn">Aggiorna</button></div>
+  <div class="row"><b>Palloni (ultime 12 ore, sopra l'orizzonte)</b> <button id="refreshBtn">Aggiorna</button></div>
   <table>
-    <thead><tr><th>Serial</th><th>Az</th><th>El</th><th>Quota</th><th>Ultimo</th></tr></thead>
+    <thead><tr><th>Serial</th><th>Az</th><th>El</th><th>Distanza</th><th>Ultimo</th></tr></thead>
     <tbody id="list"><tr><td colspan="5" class="dim">Nessun dato ancora.</td></tr></tbody>
   </table>
 </div>
@@ -260,7 +260,7 @@ function toPoints(serialData) {
 
 async function refresh() {
   try {
-    const data = await fetchTelemetry({ duration: "1d" });
+    const data = await fetchTelemetry({ duration: "12h" });
     sondes = {};
     for (const serial of Object.keys(data)) {
       const pts = toPoints(data[serial]);
@@ -280,15 +280,19 @@ function renderList() {
   for (const s of Object.keys(sondes)) {
     const d = sondes[s];
     const g = aimTo(d.lat, d.lon, d.alt);
+    if (g.el <= 0) continue;
     rows.push({ s, g, d });
   }
-  rows.sort((a, b) => b.d.ts - a.d.ts);
+  rows.sort((a, b) => a.g.slant - b.g.slant);
   const tb = $("list");
-  if (!rows.length) { tb.innerHTML = '<tr><td colspan="5" class="dim">Nessun pallone nelle ultime 24 ore.</td></tr>'; return; }
+  if (!rows.length) {
+    tb.innerHTML = '<tr><td colspan="5" class="dim">Nessun pallone sopra l\'orizzonte nelle ultime 12 ore.</td></tr>';
+    return;
+  }
   tb.innerHTML = rows.map(({ s, g, d }) =>
     `<tr><td><a href="#" data-s="${s}" style="color:#8ab4ff">${s}</a></td>
      <td>${g.az.toFixed(0)}°</td><td>${g.el.toFixed(1)}°</td>
-     <td>${(d.alt / 1000).toFixed(1)} km</td>
+     <td>${(g.slant / 1000).toFixed(1)} km</td>
      <td class="dim">${new Date(d.ts).toLocaleTimeString("it-IT")}</td></tr>`
   ).join("");
   tb.querySelectorAll("a[data-s]").forEach(a => a.onclick = ev => { ev.preventDefault(); chooseBalloon(a.dataset.s); });
