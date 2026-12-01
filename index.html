@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Puntamento pallone v33</title>
+<title>Puntamento pallone v35</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
@@ -31,8 +31,8 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
 #marker{position:absolute;width:26px;height:26px;margin:-13px 0 0 -13px;border:2px solid var(--ok);border-radius:50%;pointer-events:none;display:none}
 #arrowWrap{position:absolute;width:16px;height:40px;pointer-events:none;display:none}
 #arrowWrap svg{width:100%;height:100%;display:block}
-#centered{position:absolute;left:0;right:0;top:14%;text-align:center;margin-top:0;font-size:14px;font-weight:700;color:var(--ok);text-shadow:0 0 8px #000;display:none;pointer-events:none}
-#crosshair{position:absolute;left:50%;top:50%;width:28px;height:28px;margin:-14px 0 0 -14px;border:1.5px solid rgba(255,255,255,.8);border-radius:50%;pointer-events:none}
+#centered{position:absolute;left:0;right:0;top:26%;text-align:center;margin-top:0;font-size:14px;font-weight:700;color:var(--ok);text-shadow:0 0 8px #000;display:none;pointer-events:none}
+#crosshair{position:absolute;left:50%;top:50%;width:20px;height:20px;margin:-10px 0 0 -10px;border:1.5px solid rgba(255,255,255,.8);border-radius:50%;pointer-events:none}
 #crosshair .dot{position:absolute;left:50%;top:50%;width:3px;height:3px;margin:-1.5px 0 0 -1.5px;background:#fff;border-radius:50%}
 #crosshair .tick{position:absolute;background:rgba(255,255,255,.8)}
 #crosshair .t{left:50%;top:-10px;width:1px;height:7px}
@@ -71,8 +71,8 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
 </head>
 <body>
 
-<h1>Puntamento pallone v33</h1>
-<div class="dim" id="status">v33 - Avvio in corso.</div>
+<h1>Puntamento pallone v35</h1>
+<div class="dim" id="status">v35 - Avvio in corso.</div>
 
 <div class="card">
   <div class="row"><button id="startBtn" class="big" style="display:none">Attiva sensori</button></div>
@@ -234,7 +234,17 @@ let lastSensorReading = 0, sensorSource = "non attivo", sensorError = "";
 let orientationSensor = null, lastFilterAt = 0, gpsWatchId = null;
 let calElSum = 0, calElCount = 0;
 const DEADZONE = 0.3;
-const CENTER_DEG = 3;
+const CENTER_DEG = 3; // non più usata: la soglia è calcolata in centerThresholdDeg()
+const CROSSHAIR_R_PX = 10, MARK_R_PX = 8; // raggio mirino e raggio cerchio del pallone
+const CENTER_PX = 4;                      // v35: mirino al centro del pallone
+// v35: centro del mirino vicino al centro del pallone (soglia in gradi)
+function centerThresholdDeg() {
+  return deg(Math.atan(CENTER_PX / projectionScale().fx));
+}
+// v35: bordi del mirino che toccano il cerchio del pallone (soglia in gradi)
+function edgeThresholdDeg() {
+  return deg(Math.atan((CROSSHAIR_R_PX + MARK_R_PX) / projectionScale().fx));
+}
 const FRESH_MS = 3 * 3600 * 1000;
 const REPLAY_SPEED = 10;
 const COL_ASC = "#4da3ff", COL_DESC = "#ff8c1a", COL_BURST = "#ff4fd8", COL_LAUNCH = "#7CFC00", COL_VIEW = "#ffffff", COL_LAND_CORR = "#ffe14d";
@@ -619,7 +629,7 @@ async function refresh() {
     if (chosen) await fetchSerialTrack(chosen).catch(() => {});
     renderList();
     refreshHistories();
-    $("status").textContent = `v33 - Aggiornato alle ${new Date().toLocaleTimeString("it-IT")} - palloni: ${Object.keys(sondes).length}`;
+    $("status").textContent = `v35 - Aggiornato alle ${new Date().toLocaleTimeString("it-IT")} - palloni: ${Object.keys(sondes).length}`;
     if (chosen) {
       if ($("source").value === "live") refreshForecast(chosen);
       refreshLanding(chosen);
@@ -1751,7 +1761,7 @@ $("calReset").onclick=()=>{sinSum=cosSum=calCount=calElSum=calElCount=0;saveCal(
 
 // ===== Suono =====
 // v31: suono di conferma quando il pallone entra al centro (una volta per ingresso)
-let confirmedCenter = false;
+let confirmedCenter = false, edgeSounded = false;
 function confirmSound() {
   bip(1500, 0.12, 0.4);
   setTimeout(() => bip(2000, 0.18, 0.4), 130);
@@ -1770,9 +1780,14 @@ function soundFor(err) {
   const cycle = () => {
     if (!pointing || lastBeepErr == null) { beepTimer = null; return; }
     const e = lastBeepErr;
-    const centered = e < CENTER_DEG;
-    if (centered && !confirmedCenter) { confirmSound(); confirmedCenter = true; }
-    if (!centered) confirmedCenter = false;
+    const inCenter = e < centerThresholdDeg();
+    const touching = e < edgeThresholdDeg();
+    if (inCenter && !confirmedCenter) { confirmSound(); confirmedCenter = true; }
+    if (!inCenter) confirmedCenter = false;
+    // suono diverso e più breve quando solo i bordi si toccano
+    if (touching && !inCenter && !edgeSounded) { bip(900, 0.08, 0.25); edgeSounded = true; }
+    if (!touching) edgeSounded = false;
+    const centered = touching;
     bip(centered ? 1100 : 700, 0.06, 0.3); // v31: volume aumentato
     beepTimer = setTimeout(cycle, centered ? 120 : Math.max(150, Math.min(1200, e * 20)));
   };
@@ -1841,7 +1856,7 @@ function loop() {
   const dEl = g.el - el;
   const err = Math.hypot(dAz, dEl);
   lastBeepErr = err;
-  const centered = err < CENTER_DEG;
+  const centered = err < centerThresholdDeg();
   const perf = performance.now();
   const W = window.innerWidth, H = window.innerHeight;
 
