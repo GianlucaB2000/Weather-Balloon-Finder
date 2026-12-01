@@ -22,7 +22,6 @@ button.big{width:100%;padding:16px;font-size:18px;margin:6px 0}
 table{width:100%;border-collapse:collapse;font-size:14px}
 td,th{padding:6px 4px;border-bottom:1px solid var(--line);text-align:left}
 pre{white-space:pre-wrap;word-break:break-all;font-size:11px;color:var(--dim);max-height:120px;overflow:auto}
-
 #ar{position:fixed;inset:0;display:none;background:#000;z-index:10}
 #ar video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 #marker{position:absolute;width:60px;height:60px;margin:-30px 0 0 -30px;border:3px solid var(--ok);border-radius:50%;pointer-events:none;display:none}
@@ -43,9 +42,7 @@ pre{white-space:pre-wrap;word-break:break-all;font-size:11px;color:var(--dim);ma
 <div class="dim" id="status">Premi "Attiva sensori" per iniziare.</div>
 
 <div class="card">
-  <div class="row">
-    <button id="startBtn" class="big">Attiva sensori e suono</button>
-  </div>
+  <div class="row"><button id="startBtn" class="big">Attiva sensori e suono</button></div>
   <div class="row">
     <button id="testSound">Test suono</button>
     <span class="dim">Se non senti nulla, alza il volume multimediale.</span>
@@ -88,7 +85,7 @@ pre{white-space:pre-wrap;word-break:break-all;font-size:11px;color:var(--dim);ma
 
 <div class="card">
   <div class="row"><b>Test in casa</b></div>
-  <div class="dim">Per provare freccia, cerchio e suono senza calibrazione: punta il telefono verso un oggetto e premi "Centra su di me". Il bersaglio si sposta in quella direzione.</div>
+  <div class="dim">Per provare freccia, cerchio e suono senza calibrazione: punta il telefono verso un oggetto e premi "Centra su di me".</div>
   <div class="row">
     <button id="centerMe">Centra su di me</button>
     <button id="resetTest">Annulla test</button>
@@ -108,7 +105,7 @@ pre{white-space:pre-wrap;word-break:break-all;font-size:11px;color:var(--dim);ma
 
 <div class="card">
   <button id="arBtn" class="big" disabled>Apri vista AR</button>
-  <div class="dim">Usa la fotocamera posteriore. Si attiva quando i sensori sono accesi e hai scelto un pallone.</div>
+  <div class="dim">Usa la fotocamera posteriore. Si attiva dopo aver acceso i sensori e scelto un pallone.</div>
 </div>
 
 <div class="card">
@@ -137,6 +134,10 @@ pre{white-space:pre-wrap;word-break:break-all;font-size:11px;color:var(--dim);ma
 </div>
 
 <script>
+window.onerror = (msg, src, line) => alert("Errore: " + msg + " (riga " + line + ")");
+
+document.addEventListener("DOMContentLoaded", () => {
+
 // ===== Impostazioni =====
 const OBS = { lat: 40.0146, lon: 18.1700, h: 50 };
 const SH = "https://api.v2.sondehub.org/sondes/telemetry";
@@ -144,12 +145,12 @@ const REFRESH_MS = 20000;
 const R = 6371000;
 const BURST_ALT = 30000;
 const HFOV = 65, VFOV = 48;
-const SMOOTH = 0.08;                 // filtro più lento: meno sfarfallio
-const DEADZONE = 0.3;                // gradi: sotto questa variazione il cerchio non si muove
+const SMOOTH = 0.08;
+const DEADZONE = 0.3;
 
 // ===== Stato =====
 let fAzX = 0, fAzY = 0, fEl = null;
-let offset = 0, sinSum = 0, cosSum = 0, calCount = 0;
+let sinSum = 0, cosSum = 0, calCount = 0;
 let testAz = 0, testEl = 0, testOn = false;
 let sondes = {}, tracks = {}, chosen = null;
 let pointing = false;
@@ -207,7 +208,7 @@ function aimTo(lat, lon, alt) {
   return { az, el, slant };
 }
 
-// ===== Audio: creato al primo tocco, sincrono =====
+// ===== Audio =====
 function ensureAudio() {
   if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
   if (audioCtx.state === "suspended") audioCtx.resume();
@@ -215,7 +216,7 @@ function ensureAudio() {
 
 // ===== Sensori =====
 async function startSensors() {
-  ensureAudio();                                    // prima di qualsiasi await: serve il gesto dell'utente
+  ensureAudio();
   try {
     if (typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function") {
       const p = await DeviceOrientationEvent.requestPermission();
@@ -257,7 +258,6 @@ function toPoints(serialData) {
   return pts.sort((a, b) => a.ts - b.ts);
 }
 
-// Lista palloni delle ultime 24 ore, anche quelli non più in volo (utili per il replay)
 async function refresh() {
   try {
     const data = await fetchTelemetry({ duration: "1d" });
@@ -300,8 +300,7 @@ function chooseBalloon(serial) {
   updateInfo();
 }
 
-// ===== Replay di un volo registrato =====
-// Usa la traccia dei dati già scaricati, nell'ordine del tempo, senza dipendere dall'ora attuale.
+// ===== Replay =====
 function startReplay(serial) {
   const pts = tracks[serial];
   if (!pts || pts.length < 2) { $("status").textContent = "Traccia troppo corta per il replay."; return; }
@@ -346,16 +345,14 @@ $("pauseBtn").onclick = () => {
     $("pauseBtn").textContent = "Riprendi";
   } else {
     replayStartWall = performance.now();
-    replayStartTrack = replayStartTrack + pausedAt - pausedAt; // il tempo parte dal punto in pausa
-    replayStartTrack = replayStartTrack + 0;
+    replayStartTrack = replayStartTrack + pausedAt;
     replayPaused = false;
     $("pauseBtn").textContent = "Pausa";
   }
 };
 $("speed").onchange = () => {
   if (replayRunning && !replayPaused) {
-    const now = replayPlaybackTime();
-    replayStartTrack = now;
+    replayStartTrack = replayPlaybackTime();
     replayStartWall = performance.now();
   }
 };
@@ -366,7 +363,7 @@ $("source").onchange = () => {
   if ($("source").value === "replay" && chosen) startReplay(chosen);
 };
 
-// ===== Informazioni sul pallone =====
+// ===== Info pallone =====
 function moonPhase(date) {
   const synodic = 29.530588853;
   const ref = Date.UTC(2000, 0, 6, 18, 14);
@@ -388,7 +385,7 @@ function updateInfo() {
     ["Quota", (p.alt / 1000).toFixed(2) + " km"],
     ["Velocità verticale", (p.vz >= 0 ? "+" : "") + p.vz.toFixed(1) + " m/s (" + motion + ")"],
     ["Direzione di movimento", (p.hd != null ? p.hd.toFixed(0) + "°" : "--") + " (orizzontale " + p.vh.toFixed(1) + " m/s)"],
-    ["Tempo stimato allo scoppio", burstS == null ? "non stimabile (non sale)" : Math.round(burstS / 60) + " min (scoppio ipotizzato a " + BURST_ALT / 1000 + " km)"],
+    ["Tempo stimato allo scoppio", burstS == null ? "non stimabile (non sale)" : Math.round(burstS / 60) + " min (scoppio a " + BURST_ALT / 1000 + " km)"],
     ["Dimensione apparente", apparentArcmin.toFixed(1) + " arcmin"],
     ["Magnitudine", "non calcolata"],
     ["Fase della Luna", moon.illum + "% illuminata (età " + moon.age + " giorni)"],
@@ -402,8 +399,7 @@ $("centerMe").onclick = () => {
   const az = rawAzFiltered();
   if (!p || az == null) { $("testInfo").textContent = "Serve un pallone scelto e i sensori attivi."; return; }
   const g = aimTo(p.lat, p.lon, p.alt);
-  // il bersaglio ora compare nella direzione in cui stai puntando
-  testAz = angDiff(az, (g.az - currentOffset() + 360) % 360) * 0 + angDiff(az + currentOffset(), g.az) * -1;
+  testAz = angDiff(az + currentOffset(), g.az) * -1;
   testEl = g.el - fEl;
   testOn = true;
   $("testInfo").textContent = `Test attivo: bersaglio spostato di ${testAz.toFixed(1)}° in azimut e ${testEl.toFixed(1)}° in elevazione`;
@@ -504,7 +500,6 @@ function loop() {
   arrow.firstElementChild.style.transform = `rotate(${deg(Math.atan2(dAz, dEl))}deg)`;
   $("centered").style.display = centered ? "block" : "none";
 
-  // cerchio: si muove solo se lo spostamento supera la zona morta
   const m = $("marker");
   if (onScreen && $("ar").style.display === "block") {
     const x = W / 2 + (dAz / (HFOV / 2)) * (W / 2);
@@ -548,6 +543,8 @@ $("startBtn").onclick = startSensors;
 $("refreshBtn").onclick = refresh;
 $("arBtn").onclick = openAR;
 $("arClose").onclick = closeAR;
+
+}); // fine DOMContentLoaded
 </script>
 </body>
 </html>
