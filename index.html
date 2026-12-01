@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Puntamento pallone v38 - database globale SondeHub</title>
+<title>Puntamento pallone v39</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
@@ -71,8 +71,8 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
 </head>
 <body>
 
-<h1>Puntamento pallone v38</h1>
-<div class="dim" id="status">v38 - Avvio in corso.</div>
+<h1>Puntamento pallone v39</h1>
+<div class="dim" id="status">Avvio in corso.</div>
 
 <div class="card">
   <div class="row"><button id="startBtn" class="big" style="display:none">Attiva sensori</button></div>
@@ -102,6 +102,7 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
   <table style="margin-top:8px"><tbody id="infoTable"></tbody></table>
   <div class="dim" id="predStatus" style="margin-top:6px"></div>
   <label class="dim" style="display:block;margin-top:6px"><input type="checkbox" id="showNext"> Mostra previsione del prossimo lancio (mappa e AR)</label>
+  <label class="dim" style="display:block;margin-top:6px"><input type="checkbox" id="autoAR"> Apri AR quando scelgo un pallone</label>
   <div id="map"></div>
   <div class="row">
     <button id="searchStartBtn" disabled>Avvia ricerca a piedi</button>
@@ -361,7 +362,7 @@ async function refreshNextLaunch() {
   const nt = nextLaunchTime(site);
   if (!nt) return;
   const t = nt.t;
-  if (nextLaunchCache && nextLaunchCache.site === site.name && nextLaunchCache.t === t && nextLaunchCache.err !== "in corso") return;
+  if (nextLaunchCache && nextLaunchCache.site === site.name && nextLaunchCache.t === t && (nextLaunchCache.err === null || nextLaunchCache.err === "in corso")) return;
   nextLaunchCache = { site: site.name, t, fallback: nt.fallback, err: "in corso" };
   try {
     const params = new URLSearchParams({
@@ -748,7 +749,7 @@ async function refresh() {
     if (chosen) await fetchSerialTrack(chosen).catch(() => {});
     renderList();
     refreshHistories();
-    $("status").textContent = `v38 - Aggiornato alle ${new Date().toLocaleTimeString("it-IT")} - palloni: ${Object.keys(sondes).length}`;
+    $("status").textContent = `Aggiornato alle ${new Date().toLocaleTimeString("it-IT")} - palloni: ${Object.keys(sondes).length}`;
     if (chosen) {
       if ($("source").value === "live") refreshForecast(chosen);
       refreshLanding(chosen);
@@ -1209,6 +1210,7 @@ function renderList() {
 function chooseBalloon(serial) {
   if(searchActive) stopWalkSearch();
   chosen = serial;
+  if ($("autoAR").checked) setTimeout(openAR, 0);
   mapFitFor=null;
   walkPoints=loadWalkTrack(serial); recalcWalkDistance(); renderWalkInfo();
   viewTs = null;
@@ -1252,12 +1254,16 @@ function ensureMap() {
   mapLayer = L.layerGroup().addTo(mapObj);
 }
 // Nessun pallone selezionato: la mappa mostra il prossimo lancio previsto
+let nextDrawn = undefined;
 function updateMapNextLaunch() {
   ensureMap();
   if (!mapObj || !mapLayer) return;
-  mapLayer.clearLayers();
   const nl = nextLaunchCache;
-  if (!$("showNext").checked || !nl || !nl.pts || !nl.pts.length) return;
+  const key = $("showNext").checked ? nl : null;
+  if (key === nextDrawn) return;
+  nextDrawn = key;
+  mapLayer.clearLayers();
+  if (!key || !nl.pts || !nl.pts.length) return;
   const line = L.polyline(nl.pts.map(p => [p.lat, p.lon]), { color: COL_NEXT, dashArray: "6 8", weight: 3 }).addTo(mapLayer);
   const start = nl.pts[0];
   L.circleMarker([start.lat, start.lon], { radius: 6, color: COL_NEXT, fillOpacity: .6 }).bindTooltip(nl.site).addTo(mapLayer);
@@ -1865,7 +1871,7 @@ function updateInfo() {
 
   let predLine = "";
   if (live && chosen && (!rec || rec.err === "in corso")) predLine = "Previsione del vento (Tawhiri): in caricamento...";
-  else if (rec && rec.pts) predLine = "Previsione del vento (Tawhiri): " + rec.pts.length + " punti, a partire dalle " + clockAt(rec.from || Date.now()) + (stale ? " (dati vecchi: la previsione parte dall'ultimo punto ricevuto)" : "");
+  else if (rec && rec.pts) predLine = "Previsione del vento (Tawhiri): " + rec.pts.length + " punti, a partire dalle " + clockAt(rec.from || Date.now()) + (stale ? " (dati vecchi: la previsione parte dall'ultimo punto ricevuto)" : "") + (trail ? " · disegnati: salita " + trail.ascent.length + ", discesa " + trail.descent.length : "");
   else if (rec) predLine = "Previsione del vento (Tawhiri) non disponibile: " + (rec.err || "nessun dato");
   $("predStatus").textContent = predLine;
 
@@ -2110,6 +2116,7 @@ $("fovSave").onclick=()=>{
   projectionScale();updateDiagnostics();$("status").textContent="FOV impostato a "+value.toFixed(1)+"°. Valore non misurato automaticamente.";
 };
 async function openAR() {
+  if ($("ar").style.display === "block") return;
   ensureAudio();
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
