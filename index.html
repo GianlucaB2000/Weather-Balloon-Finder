@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Puntamento pallone v17</title>
+<title>Puntamento pallone v18</title>
 <style>
 :root{color-scheme:dark;--bg:#0b1020;--fg:#e8edf7;--dim:#8a94a8;--ok:#3ddc84;--warn:#ffb020;--bad:#ff5a5a;--card:#121a30;--line:#22304f}
 *{box-sizing:border-box}
@@ -12,7 +12,7 @@ body{padding:env(safe-area-inset-top,0px) 12px env(safe-area-inset-bottom,0px)}
 h1{font-size:18px;margin:12px 0 6px}
 button,select{font-size:16px;padding:10px 12px;border-radius:10px;border:1px solid #2a3450;background:#16203a;color:var(--fg)}
 button{touch-action:manipulation}
-button:disabled,input:disabled{opacity:.4}
+button:disabled,input:disabled,select:disabled{opacity:.4}
 button.big{width:100%;padding:16px;font-size:18px;margin:6px 0}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin:8px 0}
@@ -43,13 +43,17 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
 #moonMark{border:2px solid #e0e6ff;background:rgba(224,230,255,.2)}
 #arClose{position:absolute;top:calc(env(safe-area-inset-top,0px) + 8px);right:8px;background:rgba(18,26,48,.9)}
 #calSunBtn,#calMoonBtn{position:absolute;left:8px;background:rgba(18,26,48,.9);display:none}
-#calSunBtn{bottom:calc(env(safe-area-inset-bottom,0px) + 80px)}
-#calMoonBtn{bottom:calc(env(safe-area-inset-bottom,0px) + 128px)}
+#calSunBtn{bottom:calc(env(safe-area-inset-bottom,0px) + 200px)}
+#calMoonBtn{bottom:calc(env(safe-area-inset-bottom,0px) + 248px)}
 #arTop{position:absolute;top:calc(env(safe-area-inset-top,0px) + 8px);left:8px;right:110px;background:rgba(0,0,0,.55);color:#fff;padding:6px 10px;border-radius:10px;font-size:14px;line-height:1.5}
 #arTop b{font-size:17px}
 #offHint{font-size:13px;color:#ff9be8;font-weight:700;min-height:16px}
 #arWarn{position:absolute;top:calc(env(safe-area-inset-top,0px) + 92px);left:8px;right:8px;background:rgba(58,42,16,.85);border:1px solid var(--warn);color:#ffd27a;border-radius:10px;padding:6px 10px;font-size:13px}
-#legend{position:absolute;left:8px;right:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 72px);background:rgba(0,0,0,.6);color:#ddd;font-size:12px;padding:6px 10px;border-radius:10px}
+#arTime{position:absolute;left:8px;right:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 74px);background:rgba(0,0,0,.6);color:#fff;padding:8px 10px;border-radius:10px}
+#arTime .row{margin:4px 0}
+#arTime button,#arTime select{padding:6px 10px;font-size:14px}
+#timeSlider{width:100%}
+#legend{position:absolute;left:8px;right:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 170px);background:rgba(0,0,0,.6);color:#ddd;font-size:12px;padding:6px 10px;border-radius:10px}
 #arBottom{position:absolute;left:8px;right:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 12px);display:flex;gap:8px}
 #pointBtn{flex:1;padding:14px;font-size:16px;background:#1d3a2a;border-color:var(--ok);user-select:none;-webkit-user-select:none}
 #pointBtn.active{background:var(--ok);color:#000}
@@ -58,8 +62,8 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
 </head>
 <body>
 
-<h1>Puntamento pallone v17</h1>
-<div class="dim" id="status">v17 - Avvio in corso.</div>
+<h1>Puntamento pallone v18</h1>
+<div class="dim" id="status">v18 - Avvio in corso.</div>
 
 <div class="card">
   <div class="row"><button id="startBtn" class="big" style="display:none">Attiva sensori</button></div>
@@ -97,21 +101,6 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
 </div>
 
 <div class="card">
-  <div class="row"><b>Tempo</b> <span class="dim" id="timeLabel">adesso</span></div>
-  <input type="range" id="timeSlider" min="0" max="1000" value="1000" style="width:100%">
-  <div class="row">
-    <button id="playBtn">▶ Anima</button>
-    <select id="playSpeed">
-      <option value="60">1 min al secondo</option>
-      <option value="300" selected>5 min al secondo</option>
-      <option value="900">15 min al secondo</option>
-    </select>
-    <button id="nowBtn">Adesso</button>
-  </div>
-  <div class="dim">Sposta la barra per vedere dove era o dove sarà il pallone. Passato in bianco, futuro previsto con il vento Tawhiri. Disponibile solo in live.</div>
-</div>
-
-<div class="card">
   <div class="row"><b>Palloni (ultime 3 ore, sopra l'orizzonte)</b> <button id="refreshBtn">Aggiorna</button></div>
   <table>
     <thead><tr><th>Serial</th><th>Az</th><th>El</th><th>Distanza</th><th>Ultimo</th></tr></thead>
@@ -135,7 +124,7 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
 
 <div class="card">
   <button id="arBtn" class="big" disabled>Apri vista AR</button>
-  <div class="dim">Usa la fotocamera posteriore. Il suono parte da solo in AR.</div>
+  <div class="dim">Usa la fotocamera posteriore. Il suono parte da solo in AR. La barra del tempo è dentro la vista AR.</div>
 </div>
 
 <div class="card">
@@ -166,7 +155,22 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
     <div id="offHint"></div>
   </div>
   <div id="arWarn" style="display:none">Bussola non calibrata: direzione incerta</div>
-  <div id="legend" style="display:none">Bianco: percorso fatto · Blu tratteggiato: salita prevista · Arancio tratteggiato: discesa prevista · Rosa: scoppio · Verde: decollo · Linea tratteggiata chiara: orizzonte</div>
+  <div id="arTime">
+    <div class="row" style="justify-content:space-between">
+      <b id="timeLabel">adesso</b>
+      <button id="nowBtn">Adesso</button>
+    </div>
+    <input type="range" id="timeSlider" min="0" max="1000" value="1000">
+    <div class="row">
+      <button id="playBtn">▶ Anima</button>
+      <select id="playSpeed">
+        <option value="60">1 min al secondo</option>
+        <option value="300" selected>5 min al secondo</option>
+        <option value="900">15 min al secondo</option>
+      </select>
+    </div>
+  </div>
+  <div id="legend" style="display:none">Passato: verde a terra, viola in alto · Salita prevista: blu tratteggiato · Discesa prevista: arancio tratteggiato · Rosa: scoppio · Verde chiaro: decollo · Linea chiara tratteggiata: orizzonte</div>
   <div id="arBottom">
     <button id="pointBtn">Suono: ON</button>
     <button id="legendBtn">Legenda</button>
@@ -186,19 +190,20 @@ const TAWHIRI = "https://api.v2.sondehub.org/tawhiri";
 const REFRESH_MS = 20000;
 const FC_MS = 5 * 60 * 1000;        // la previsione del vento si aggiorna ogni 5 minuti
 const PRED_MIN_PTS = 5;
-const STALE_MS = 10 * 60 * 1000;    // dati più vecchi di così: niente previsione
 const R = 6371000;
-const BURST_ALT = 32000;            // quota di scoppio ipotizzata per la previsione
+const BURST_ALT = 32000;            // quota di scoppio ipotizzata se il pallone non è ancora scoppiato
 const DESCENT_DEFAULT = 5;          // m/s, discesa tipica con paracadute
 const HFOV = 65;
 const DEADZONE = 0.3;
 const CENTER_DEG = 3;
 const FRESH_MS = 3 * 3600 * 1000;
-const COL_PAST = "#ffffff", COL_ASC = "#4da3ff", COL_DESC = "#ff8c1a", COL_BURST = "#ff4fd8", COL_LAUNCH = "#7CFC00", COL_VIEW = "#ffffff";
+const COL_ASC = "#4da3ff", COL_DESC = "#ff8c1a", COL_BURST = "#ff4fd8", COL_LAUNCH = "#7CFC00", COL_VIEW = "#ffffff";
 const MAX_PAST_PTS = 4000, MAX_PRED_PTS = 2000;
 const BAL_D0 = 1.5, BAL_D_TOP = 6.5, BAL_Z_TOP = 32000, CHUTE_D = 0.55;
 const LOW_ALT = 500;
-const HISTORY = "12h";              // storia richiesta per il pallone scelto
+const HISTORY = "12h";
+const ALT_MAX_COLOR = 35000;        // quota oltre cui il colore è al massimo (viola)
+const COLOR_BANDS = 12;
 
 // ===== Stato =====
 let fAzX = 0, fAzY = 0, fEl = null, fVel = 0;
@@ -240,14 +245,14 @@ showCal();
 
 // ===== Posizione GPS =====
 function initLocation() {
-  if (!navigator.geolocation) { $("status").textContent = "v17 - GPS non disponibile, uso Casarano."; return; }
+  if (!navigator.geolocation) { $("status").textContent = "v18 - GPS non disponibile, uso Casarano."; return; }
   navigator.geolocation.getCurrentPosition(pos => {
     OBS.lat = pos.coords.latitude;
     OBS.lon = pos.coords.longitude;
-    $("status").textContent = `v17 - Posizione GPS: ${OBS.lat.toFixed(4)}, ${OBS.lon.toFixed(4)}`;
+    $("status").textContent = `v18 - Posizione GPS: ${OBS.lat.toFixed(4)}, ${OBS.lon.toFixed(4)}`;
     refresh();
   }, () => {
-    $("status").textContent = "v17 - Posizione non concessa, uso Casarano.";
+    $("status").textContent = "v18 - Posizione non concessa, uso Casarano.";
   }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 600000 });
 }
 
@@ -367,7 +372,7 @@ async function startSensors() {
   }
   window.addEventListener("deviceorientationabsolute", e => { absoluteSeen = true; if (!quatActive) onOrientation(e); }, true);
   window.addEventListener("deviceorientation", e => { if (!absoluteSeen && !quatActive) onOrientation(e); }, true);
-  $("status").textContent = "v17 - Sensori attivi: sensore " + sensorName + ".";
+  $("status").textContent = "v18 - Sensori attivi: sensore " + sensorName + ".";
   return true;
 }
 document.addEventListener("pointerdown", async function firstTouch() {
@@ -422,7 +427,7 @@ async function refresh() {
     }
     if (chosen) await fetchSerialTrack(chosen).catch(() => {});
     renderList();
-    $("status").textContent = `v17 - Aggiornato alle ${new Date().toLocaleTimeString("it-IT")} - palloni: ${Object.keys(sondes).length}`;
+    $("status").textContent = `v18 - Aggiornato alle ${new Date().toLocaleTimeString("it-IT")} - palloni: ${Object.keys(sondes).length}`;
     if (chosen) {
       if ($("source").value === "live") refreshForecast(chosen);
       buildTrail();
@@ -435,7 +440,6 @@ async function refresh() {
 }
 
 // ===== Previsione del vento: Tawhiri =====
-// Usa solo il servizio Tawhiri (con i dati del vento). Nessuna previsione fatta da questa app.
 function isPointRecord(o) {
   if (!o || typeof o !== "object" || Array.isArray(o)) return false;
   const dt = o.datetime ?? o.time ?? o.timestamp;
@@ -485,17 +489,13 @@ function burstOf(pts) {
   for (const q of pts) if (q.stage === "ascent" && (!b || q.alt > b.alt)) b = q;
   return b;
 }
+// Previsione sempre richiesta a Tawhiri, anche con dati vecchi: parte dall'ultimo punto ricevuto
 async function refreshForecast(serial, force) {
   const cur = sondes[serial];
   if (!cur) return;
-  if (Date.now() - cur.ts > STALE_MS) {
-    fcCache[serial] = { t: Date.now(), pts: null, happened: false, err: "dati vecchi (oltre 10 min), previsione non calcolata" };
-    if (chosen === serial) { buildTrail(); updateInfo(); updateTimeUI(); }
-    return;
-  }
   const c = fcCache[serial];
-  if (!force && c && Date.now() - c.t < FC_MS && c.err !== "in corso") return;
   if (c && c.err === "in corso") return;
+  if (!force && c && Date.now() - c.t < FC_MS) return;
   fcCache[serial] = { t: Date.now(), pts: c ? c.pts : null, happened: c ? c.happened : false, err: "in corso" };
   try {
     const tr = tracks[serial] || [];
@@ -530,7 +530,7 @@ async function refreshForecast(serial, force) {
     if (!r.ok) throw new Error("HTTP " + r.status);
     const pts = tawhiriParse(JSON.parse(text));
     if (pts.length < PRED_MIN_PTS) throw new Error("solo " + pts.length + " punti");
-    fcCache[serial] = { t: Date.now(), pts, happened, err: null };
+    fcCache[serial] = { t: Date.now(), pts, happened, err: null, from: cur.ts };
   } catch (e) {
     fcCache[serial] = { t: Date.now(), pts: null, happened: false, err: e.message };
   }
@@ -641,13 +641,14 @@ $("source").onchange = () => {
   updateTimeUI();
 };
 
-// ===== Barra del tempo =====
+// ===== Barra del tempo (dentro la vista AR) =====
 function timeRange() {
   const now = Date.now();
   const tr = chosen ? (tracks[chosen] || []) : [];
-  const fc = chosen && fcCache[chosen] && fcCache[chosen].pts;
+  const rec = chosen ? fcCache[chosen] : null;
+  const fc = rec && rec.pts ? rec.pts : [];
   const tMin = tr.length ? tr[0].ts : now - 3 * 3600e3;
-  const tMax = Math.max(now + 60e3, fc && fc.length ? fc[fc.length - 1].ts : now + 3600e3);
+  const tMax = Math.max(now + 60e3, fc.length ? fc[fc.length - 1].ts : now + 3600e3);
   return { tMin, tMax };
 }
 function updateTimeUI() {
@@ -655,14 +656,14 @@ function updateTimeUI() {
   $("timeSlider").disabled = !live || !chosen;
   $("playBtn").disabled = !live || !chosen;
   $("nowBtn").disabled = !live || !chosen;
-  if (!live) { $("timeLabel").textContent = "non disponibile in replay"; return; }
+  if (!live) { $("timeLabel").textContent = "barra non disponibile in replay"; return; }
   if (!chosen) { $("timeLabel").textContent = "scegli un pallone"; return; }
   const { tMin, tMax } = timeRange();
   const now = Date.now();
   const vt = viewTs ?? now;
   $("timeSlider").value = Math.round(clampN((vt - tMin) / (tMax - tMin), 0, 1) * 1000);
-  if (viewTs === null) $("timeLabel").textContent = "adesso (" + clockAt(now) + ")";
-  else $("timeLabel").textContent = clockAt(vt) + (vt < now ? " (passato)" : " (previsto, vento Tawhiri)");
+  if (viewTs === null) $("timeLabel").textContent = "adesso " + clockAt(now);
+  else $("timeLabel").textContent = clockAt(vt) + (vt < now ? " passato" : " previsto (vento Tawhiri)");
 }
 function setViewTs(v) {
   const now = Date.now();
@@ -684,10 +685,10 @@ $("playBtn").onclick = () => {
   const { tMin, tMax } = timeRange();
   let vt = viewTs ?? Date.now();
   if (vt >= tMax) vt = tMin;
-  const secPerSec = Number($("playSpeed").value);      // secondi di volo per secondo reale
+  const secPerSec = Number($("playSpeed").value);
   $("playBtn").textContent = "■ Ferma";
   playTimer = setInterval(() => {
-    vt += secPerSec * 100;                              // avanza di 100 ms reali ogni tick
+    vt += secPerSec * 100;
     if (vt >= tMax) { vt = tMax; stopPlay(); }
     viewTs = vt;
     updateTimeUI();
@@ -793,7 +794,6 @@ function buildTrail() {
   const launchPt = tr.find(q => q.alt < LOW_ALT) || null;
   const launch = launchPt ? { lat: launchPt.lat, lon: launchPt.lon, ts: launchPt.ts } : null;
 
-  // Scoppio previsto: solo se il pallone non è ancora scoppiato
   const burst = fc.length && rec && !rec.happened ? burstOf(fc) : null;
   let ascent = [], descent = [];
   if (fc.length && at) {
@@ -820,10 +820,34 @@ function buildTrail() {
     nPred: fc.length,
     vt,
     isNow: viewTs === null || !live,
-    fcErr: rec ? rec.err : null,
+    fcFrom: rec && rec.from ? rec.from : null,
   };
 }
 
+// Passato colorato per quota: 12 fasce dal verde (terra) al viola (quota massima)
+function strokeBanded(list, az, el) {
+  if (!list || list.length < 2) return;
+  const bands = Array.from({ length: COLOR_BANDS }, () => []);
+  let prev = projAim(list[0].lat, list[0].lon, list[0].alt, az, el);
+  for (let i = 1; i < list.length; i++) {
+    const cur = projAim(list[i].lat, list[i].lon, list[i].alt, az, el);
+    if (prev && cur) {
+      const t = clampN(list[i].alt / ALT_MAX_COLOR, 0, 0.999);
+      bands[Math.floor(t * COLOR_BANDS)].push([prev, cur]);
+    }
+    prev = cur;
+  }
+  trailCtx.setLineDash([]);
+  trailCtx.lineWidth = 3;
+  bands.forEach((segs, b) => {
+    if (!segs.length) return;
+    const hue = 120 + 180 * (b + 0.5) / COLOR_BANDS;
+    trailCtx.strokeStyle = `hsl(${hue}, 90%, 62%)`;
+    trailCtx.beginPath();
+    for (const [a, c] of segs) { trailCtx.moveTo(a.x, a.y); trailCtx.lineTo(c.x, c.y); }
+    trailCtx.stroke();
+  });
+}
 function strokePath(list, color, dash, az, el) {
   if (!list || list.length < 2) return;
   trailCtx.beginPath();
@@ -903,7 +927,7 @@ function drawTrail(az, el) {
   if (az == null) return;
   drawHorizon(az, el);
   if (!trail) return;
-  strokePath(trail.past, COL_PAST, [], az, el);
+  strokeBanded(trail.past, az, el);
   strokePath(trail.ascent, COL_ASC, [10, 7], az, el);
   strokePath(trail.descent, COL_DESC, [10, 7], az, el);
   if (trail.launch) drawMark({ lat: trail.launch.lat, lon: trail.launch.lon, alt: 0 }, COL_LAUNCH, "DECOLLO", "", az, el, false);
@@ -921,7 +945,6 @@ function drawTrail(az, el) {
         (dAz >= 0 ? "a destra " : "a sinistra ") + Math.abs(dAz).toFixed(0) + "°";
     }
   }
-  if (!trail.isNow) $("offHint").textContent = "Vista alle " + clockAt(trail.vt) + (trail.vt > Date.now() ? " (previsto)" : " (passato)") + ($("offHint").textContent ? " · " + $("offHint").textContent : "");
 }
 
 // ===== Info pallone =====
@@ -980,7 +1003,7 @@ function updateInfo() {
 
   let predLine = "";
   if (live && chosen && (!rec || rec.err === "in corso")) predLine = "Previsione del vento (Tawhiri): in caricamento...";
-  else if (rec && rec.pts) predLine = "Previsione del vento (Tawhiri): " + rec.pts.length + " punti, aggiornata alle " + clockAt(rec.t);
+  else if (rec && rec.pts) predLine = "Previsione del vento (Tawhiri): " + rec.pts.length + " punti, a partire dalle " + clockAt(rec.from || Date.now()) + (stale ? " (dati vecchi: la previsione parte dall'ultimo punto ricevuto)" : "");
   else if (rec) predLine = "Previsione del vento (Tawhiri) non disponibile: " + (rec.err || "nessun dato");
   $("predStatus").textContent = predLine;
 
@@ -1067,6 +1090,7 @@ function updateAltHud(p) {
   $("arVz").textContent = arrow + (v >= 0 ? "+" : "") + v.toFixed(1) + " m/s";
   $("arVz").className = v > 0.3 ? "ok" : v < -0.3 ? "warn" : "";
 }
+let lastFcRefresh = 0;
 function loop() {
   requestAnimationFrame(loop);
   const now = Date.now();
@@ -1078,7 +1102,6 @@ function loop() {
   const az = camAz(), el = camEl();
   const live = $("source").value === "live";
 
-  // Replay, oppure barra del tempo in uso: ricostruisco la traccia spesso
   if (chosen && ((!live) || viewTs !== null || playTimer) && performance.now() - lastTrailBuild > 250) buildTrail();
 
   const p = currentPoint();
@@ -1176,6 +1199,7 @@ async function openAR() {
     setPointing(true);
     ensureAudio();
     showCal();
+    updateTimeUI();
   } catch (err) {
     $("status").textContent = "Fotocamera non disponibile: " + err.message;
   }
@@ -1185,6 +1209,7 @@ function closeAR() {
   if (s) s.getTracks().forEach(t => t.stop());
   $("video").srcObject = null;
   $("ar").style.display = "none";
+  stopPlay();
   trailCtx.clearRect(0, 0, window.innerWidth, window.innerHeight);
   setPointing(false);
   soundFor(null);
