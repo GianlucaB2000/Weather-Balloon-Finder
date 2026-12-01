@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Test FOV WebXR</title>
+<style>
+  body { margin:0; background:#0b1020; color:#e6ecff; font-family:system-ui,sans-serif; }
+  #info { padding:12px; font-size:16px; line-height:1.5; }
+  #start { font-size:18px; padding:12px 18px; margin:12px; }
+</style>
+</head>
+<body>
+<div id="info">Test FOV automatico (WebXR)</div>
+<button id="start">Avvia test AR</button>
+<script>
+const info = document.getElementById("info");
+const btn = document.getElementById("start");
+
+function out(t) { info.textContent = t; }
+
+async function main() {
+  if (!navigator.xr) {
+    out("WebXR non disponibile in questo browser.");
+    return;
+  }
+  const ok = await navigator.xr.isSessionSupported("immersive-ar");
+  if (!ok) {
+    out("immersive-ar NON supportato su questo dispositivo.\nServe ARCore: il FOV automatico non è disponibile.");
+    return;
+  }
+  out("immersive-ar supportato. Avvio sessione...");
+  const session = await navigator.xr.requestSession("immersive-ar", {
+    requiredFeatures: ["local"]
+  });
+
+  const canvas = document.createElement("canvas");
+  const gl = canvas.getContext("webgl", { xrCompatible: true });
+  await gl.makeXRCompatible();
+  session.updateRenderState({ baseLayer: new XRWebGLLayer(session, gl) });
+  const refSpace = await session.requestReferenceSpace("local");
+
+  session.requestAnimationFrame(function onFrame(t, frame) {
+    session.requestAnimationFrame(onFrame);
+    const pose = frame.getViewerPose(refSpace);
+    if (!pose || !pose.views.length) return;
+    const P = pose.views[0].projectionMatrix;
+    // Matrice di proiezione simmetrica: P[0] = 1/tan(fovX/2), P[5] = 1/tan(fovY/2)
+    const fovX = 2 * Math.atan(1 / P[0]) * 180 / Math.PI;
+    const fovY = 2 * Math.atan(1 / P[5]) * 180 / Math.PI;
+    out("FOV orizzontale: " + fovX.toFixed(1) + "°\nFOV verticale: " + fovY.toFixed(1) + "°\n(letto automaticamente da WebXR)");
+  });
+}
+
+btn.onclick = () => main().catch(e => out("Errore: " + e.message));
+out("Premi «Avvia test AR».");
+</script>
+</body>
+</html>
