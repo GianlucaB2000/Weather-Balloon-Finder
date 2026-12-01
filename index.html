@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Puntamento pallone v24</title>
+<title>Puntamento pallone v25</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
@@ -56,7 +56,7 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
 #arTime .row{margin:4px 0}
 #arTime button,#arTime select{padding:6px 10px;font-size:14px}
 #timeSlider{width:100%}
-#legend{position:absolute;left:8px;right:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 170px);background:rgba(0,0,0,.6);color:#ddd;font-size:12px;padding:6px 10px;border-radius:10px}
+#legend{position:absolute;left:8px;right:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 170px);background:rgba(0,0,0,.7);color:#ddd;font-size:12px;padding:6px 10px;border-radius:10px;line-height:1.6}
 #arBottom{position:absolute;left:8px;right:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 12px);display:flex;gap:8px}
 #pointBtn{flex:1;padding:14px;font-size:16px;background:#1d3a2a;border-color:var(--ok);user-select:none;-webkit-user-select:none}
 #pointBtn.active{background:var(--ok);color:#000}
@@ -71,8 +71,8 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
 </head>
 <body>
 
-<h1>Puntamento pallone v24</h1>
-<div class="dim" id="status">v24 - Avvio in corso.</div>
+<h1>Puntamento pallone v25</h1>
+<div class="dim" id="status">v25 - Avvio in corso.</div>
 
 <div class="card">
   <div class="row"><button id="startBtn" class="big" style="display:none">Attiva sensori</button></div>
@@ -105,7 +105,7 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
 </div>
 
 <div class="card">
-  <div class="row"><b>Palloni (ultime 6 ore, sopra l'orizzonte)</b> <button id="refreshBtn">Aggiorna</button></div>
+  <div class="row"><b>Palloni (ultime 3 ore, sopra l'orizzonte)</b> <button id="refreshBtn">Aggiorna</button></div>
   <div class="row">
     <label class="dim">Raggio:
       <select id="radiusSel">
@@ -120,7 +120,7 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
     <tbody id="list"><tr><td colspan="5" class="dim">Caricamento...</td></tr></tbody>
   </table>
   <details>
-    <summary>Palloni più vecchi di 6 ore</summary>
+    <summary>Palloni più vecchi di 3 ore</summary>
     <table>
       <thead><tr><th>Serial</th><th>Az</th><th>El</th><th>Distanza</th><th>Ultimo</th></tr></thead>
       <tbody id="oldList"><tr><td colspan="5" class="dim">Nessuno.</td></tr></tbody>
@@ -137,7 +137,7 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
 
 <div class="card">
   <button id="arBtn" class="big" disabled>Apri vista AR</button>
-  <div class="dim">Usa la fotocamera posteriore. Il suono parte da solo in AR. In AR vedi le tracce delle ultime 6 ore di tutti i palloni nel raggio, ciascuno con un colore suo.</div>
+  <div class="dim">Usa la fotocamera posteriore. Il suono parte da solo in AR. In AR vedi le tracce delle ultime 3 ore di tutti i palloni nel raggio, ciascuno con un colore suo. Salita prevista in blu tratteggiato, discesa prevista in arancio tratteggiato.</div>
 </div>
 
 <div class="card">
@@ -186,7 +186,7 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
       </select>
     </div>
   </div>
-  <div id="legend" style="display:none">Pallone scelto: verde a terra, viola in alto · Salita prevista: blu tratteggiato · Discesa prevista: arancio tratteggiato · Rosa: scoppio · Verde chiaro: decollo · Giallo: atterraggio dal profilo di discesa · Linee colorate: altri palloni, ultime 6 ore (un colore per pallone) · Linea chiara tratteggiata: orizzonte</div>
+  <div id="legend" style="display:none">Pallone scelto: verde a terra, viola in alto · Salita prevista: blu tratteggiato · Discesa prevista: arancio tratteggiato · Rosa: scoppio · Verde chiaro: decollo · Giallo: atterraggio dal profilo di discesa · Linee colorate: altri palloni, ultime 3 ore (un colore per pallone) · Linea chiara tratteggiata: orizzonte</div>
   <div id="arList" style="display:none"></div>
   <div id="arBottom">
     <button id="pointBtn">Suono: ON</button>
@@ -216,15 +216,15 @@ const DESCENT_DEFAULT = 5;
 const HFOV = 65;
 const DEADZONE = 0.3;
 const CENTER_DEG = 3;
-const FRESH_MS = 6 * 3600 * 1000;
+const FRESH_MS = 3 * 3600 * 1000;
 const REPLAY_SPEED = 10;
 const COL_ASC = "#4da3ff", COL_DESC = "#ff8c1a", COL_BURST = "#ff4fd8", COL_LAUNCH = "#7CFC00", COL_VIEW = "#ffffff", COL_LAND_CORR = "#ffe14d";
-const MAX_PAST_PTS = 4000, MAX_PRED_PTS = 2000, MAX_OTHER_PTS = 400;
+const MAX_PAST_PTS = 4000, MAX_PRED_PTS = 2000, MAX_OTHER_PTS = 300;
 const BAL_D0 = 1.5, BAL_D_TOP = 6.5, BAL_Z_TOP = 32000, CHUTE_D = 0.55;
 const LOW_ALT = 500;
 const HISTORY = "12h";
-const HIST_DURATION = "6h";
-const HIST_TTL = 120 * 1000;        // storia di 6 ore per pallone: aggiornata ogni 2 minuti
+const HIST_DURATION = "3h";
+const HIST_TTL = 120 * 1000;        // storia di 3 ore per pallone: aggiornata ogni 2 minuti
 const HIST_CONC = 4;                // richieste in parallelo
 const ALT_MAX_COLOR = 35000;
 const COLOR_BANDS = 12;
@@ -237,7 +237,7 @@ const PASSO_INT = 10;               // fette di integrazione verticale (m)
 let fAzX = 0, fAzY = 0, fEl = null, fVel = 0;
 let sinSum = 0, cosSum = 0, calCount = 0;
 let sondes = {}, tracks = {}, chosen = null;
-let hist = {};                      // storia di 6 ore per pallone: {t, pts}
+let hist = {};                      // storia di 3 ore per pallone: {t, pts}
 const histBusy = new Set();
 let pointing = false;
 let audioCtx = null, beepTimer = null, lastBeepErr = null;
@@ -286,14 +286,14 @@ showCal();
 
 // ===== Posizione GPS =====
 function initLocation() {
-  if (!navigator.geolocation) { $("status").textContent = "v24 - GPS non disponibile, uso Casarano."; return; }
+  if (!navigator.geolocation) { $("status").textContent = "v25 - GPS non disponibile, uso Casarano."; return; }
   navigator.geolocation.getCurrentPosition(pos => {
     OBS.lat = pos.coords.latitude;
     OBS.lon = pos.coords.longitude;
-    $("status").textContent = `v24 - Posizione GPS: ${OBS.lat.toFixed(4)}, ${OBS.lon.toFixed(4)}`;
+    $("status").textContent = `v25 - Posizione GPS: ${OBS.lat.toFixed(4)}, ${OBS.lon.toFixed(4)}`;
     refresh();
   }, () => {
-    $("status").textContent = "v24 - Posizione non concessa, uso Casarano.";
+    $("status").textContent = "v25 - Posizione non concessa, uso Casarano.";
   }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 600000 });
 }
 
@@ -413,7 +413,7 @@ async function startSensors() {
   }
   window.addEventListener("deviceorientationabsolute", e => { absoluteSeen = true; if (!quatActive) onOrientation(e); }, true);
   window.addEventListener("deviceorientation", e => { if (!absoluteSeen && !quatActive) onOrientation(e); }, true);
-  $("status").textContent = "v24 - Sensori attivi: sensore " + sensorName + ".";
+  $("status").textContent = "v25 - Sensori attivi: sensore " + sensorName + ".";
   return true;
 }
 document.addEventListener("pointerdown", async function firstTouch() {
@@ -458,7 +458,7 @@ async function fetchSerialTrack(serial) {
   if (pts.length) mergeTrack(serial, pts);
   $("debug").textContent += `\nPunti ricevuti per ${serial}: ${pts.length}`;
 }
-// Storia di 6 ore di un pallone, senza scrivere nel riquadro di debug
+// Storia di 3 ore di un pallone, senza scrivere nel riquadro di debug
 async function fetchHistory(serial) {
   const c = hist[serial];
   if (c && Date.now() - c.t < HIST_TTL) return;
@@ -493,7 +493,7 @@ async function refresh() {
     if (chosen) await fetchSerialTrack(chosen).catch(() => {});
     renderList();
     refreshHistories();
-    $("status").textContent = `v24 - Aggiornato alle ${new Date().toLocaleTimeString("it-IT")} - palloni: ${Object.keys(sondes).length}`;
+    $("status").textContent = `v25 - Aggiornato alle ${new Date().toLocaleTimeString("it-IT")} - palloni: ${Object.keys(sondes).length}`;
     if (chosen) {
       if ($("source").value === "live") refreshForecast(chosen);
       refreshLanding(chosen);
@@ -824,7 +824,7 @@ function renderList() {
   old.sort((a, b) => b.d.ts - a.d.ts);
   $("list").innerHTML = fresh.length
     ? fresh.map(({ s, g, d }) => rowHtml(s, g, d)).join("")
-    : '<tr><td colspan="5" class="dim">Nessun pallone entro ' + (maxKm > 0 ? maxKm + ' km' : 'il raggio scelto') + ' sopra l\'orizzonte nelle ultime 6 ore.</td></tr>';
+    : '<tr><td colspan="5" class="dim">Nessun pallone entro ' + (maxKm > 0 ? maxKm + ' km' : 'il raggio scelto') + ' sopra l\'orizzonte nelle ultime 3 ore.</td></tr>';
   $("oldList").innerHTML = old.length
     ? old.map(({ s, g, d }) => rowHtml(s, g, d)).join("")
     : '<tr><td colspan="5" class="dim">Nessuno.</td></tr>';
@@ -1096,4 +1096,637 @@ function sunAzEl(date) {
   return { az: (deg(azS) + 180 + 360) % 360, el: deg(el) };
 }
 function moonAzEl(date) {
-  const d = (date -
+  const d = (date - Date.UTC(2000, 0, 1, 12)) / 86400000;
+  const L = rad((218.316 + 13.176396 * d) % 360);
+  const M = rad((134.963 + 13.064993 * d) % 360);
+  const F = rad((93.272 + 13.229350 * d) % 360);
+  const lon = L + rad(6.289) * Math.sin(M);
+  const lat = rad(5.128) * Math.sin(F);
+  const eps = rad(23.439 - 0.0000004 * d);
+  const ra = Math.atan2(Math.sin(lon) * Math.cos(eps) - Math.tan(lat) * Math.sin(eps), Math.cos(lon));
+  const dec = Math.asin(Math.sin(lat) * Math.cos(eps) + Math.cos(lat) * Math.sin(eps) * Math.sin(lon));
+  const gmst = (18.697374558 + 24.06570982441908 * d) % 24;
+  const H = rad(((gmst * 15 + OBS.lon) % 360 + 360) % 360) - ra;
+  const φ = rad(OBS.lat);
+  const el = Math.asin(Math.sin(φ) * Math.sin(dec) + Math.cos(φ) * Math.cos(dec) * Math.cos(H));
+  const azM = Math.atan2(Math.sin(H), Math.cos(H) * Math.sin(φ) - Math.tan(dec) * Math.cos(φ));
+  return { az: (deg(azM) + 180 + 360) % 360, el: deg(el) };
+}
+
+// ===== Traiettoria del pallone scelto =====
+function thin(arr, max) {
+  if (arr.length <= max) return arr;
+  const step = Math.ceil(arr.length / max);
+  const out = [];
+  for (let i = 0; i < arr.length; i += step) out.push(arr[i]);
+  if (out[out.length - 1] !== arr[arr.length - 1]) out.push(arr[arr.length - 1]);
+  return out;
+}
+function positionAt(all, t) {
+  if (!all.length) return null;
+  if (t <= all[0].ts) return all[0];
+  if (t >= all[all.length - 1].ts) return all[all.length - 1];
+  let lo = 0, hi = all.length - 1;
+  while (hi - lo > 1) {
+    const m = (lo + hi) >> 1;
+    if (all[m].ts <= t) lo = m; else hi = m;
+  }
+  const a = all[lo], b = all[hi];
+  const f = b.ts === a.ts ? 0 : (t - a.ts) / (b.ts - a.ts);
+  return { lat: a.lat + (b.lat - a.lat) * f, lon: a.lon + (b.lon - a.lon) * f, alt: a.alt + (b.alt - a.alt) * f };
+}
+function buildTrail() {
+  lastTrailBuild = performance.now();
+  trail = null;
+  if (!chosen) return;
+  const cur = currentPoint();
+  if (!cur) return;
+  const live = $("source").value === "live";
+  const now = Date.now();
+  const vt = live ? (viewTs ?? now) : cur.ts;
+  const tr = tracks[chosen] || [];
+  const rec = live ? fcCache[chosen] : null;
+  const fc = rec && rec.pts ? rec.pts : [];
+
+  const all = [...tr.map(q => ({ ts: q.ts, lat: q.lat, lon: q.lon, alt: q.alt })), ...fc];
+  all.sort((a, b) => a.ts - b.ts);
+  const at = positionAt(all, vt);
+
+  const past = tr.filter(q => q.ts <= vt).map(q => ({ lat: q.lat, lon: q.lon, alt: q.alt }));
+  if (at) past.push(at);
+
+  let maxQ = null;
+  for (const q of tr) if (!maxQ || q.alt > maxQ.alt) maxQ = q;
+  const launchPt = tr.find(q => q.alt < LOW_ALT) || null;
+  const launch = launchPt ? { lat: launchPt.lat, lon: launchPt.lon, ts: launchPt.ts } : null;
+
+  const burst = fc.length && rec && !rec.happened ? burstOf(fc) : null;
+  let ascent = [], descent = [];
+  if (fc.length && at) {
+    const fut = fc.filter(q => q.ts > vt);
+    const ascFut = fut.filter(q => q.stage === "ascent");
+    const descFut = fut.filter(q => q.stage === "descent");
+    if (burst && vt < burst.ts) { ascent = [at, ...ascFut]; descent = descFut; }
+    else { descent = [at, ...descFut]; }
+  }
+  let burstReal = null;
+  if (!burst && maxQ && maxQ.ts <= vt && maxQ.alt - cur.alt > 300) {
+    burstReal = { lat: maxQ.lat, lon: maxQ.lon, alt: maxQ.alt, ts: maxQ.ts };
+  }
+
+  trail = {
+    past: thin(past, MAX_PAST_PTS),
+    ascent: thin(ascent, MAX_PRED_PTS),
+    descent: thin(descent, MAX_PRED_PTS),
+    here: at,
+    launch,
+    burst: burst ? { lat: burst.lat, lon: burst.lon, alt: burst.alt, ts: burst.ts, predicted: true } : burstReal,
+    landing: fc.length ? fc[fc.length - 1] : null,
+    nPast: tr.length,
+    nPred: fc.length,
+    vt,
+    isNow: viewTs === null || !live,
+  };
+}
+
+// Passato colorato per quota: 12 fasce dal verde (terra) al viola (quota massima)
+function strokeBanded(list, az, el) {
+  if (!list || list.length < 2) return;
+  const bands = Array.from({ length: COLOR_BANDS }, () => []);
+  let prev = projAim(list[0].lat, list[0].lon, list[0].alt, az, el);
+  for (let i = 1; i < list.length; i++) {
+    const cur = projAim(list[i].lat, list[i].lon, list[i].alt, az, el);
+    if (prev && cur) {
+      const t = clampN(list[i].alt / ALT_MAX_COLOR, 0, 0.999);
+      bands[Math.floor(t * COLOR_BANDS)].push([prev, cur]);
+    }
+    prev = cur;
+  }
+  trailCtx.setLineDash([]);
+  trailCtx.lineWidth = 3;
+  bands.forEach((segs, b) => {
+    if (!segs.length) return;
+    const hue = 120 + 180 * (b + 0.5) / COLOR_BANDS;
+    trailCtx.strokeStyle = `hsl(${hue}, 90%, 62%)`;
+    trailCtx.beginPath();
+    for (const [a, c] of segs) { trailCtx.moveTo(a.x, a.y); trailCtx.lineTo(c.x, c.y); }
+    trailCtx.stroke();
+  });
+}
+function strokePath(list, color, dash, az, el) {
+  if (!list || list.length < 2) return;
+  trailCtx.beginPath();
+  trailCtx.strokeStyle = color;
+  trailCtx.lineWidth = 3;
+  trailCtx.setLineDash(dash);
+  let started = false;
+  for (const q of list) {
+    const pr = projAim(q.lat, q.lon, q.alt, az, el);
+    if (!pr) { started = false; continue; }
+    if (!started) { trailCtx.moveTo(pr.x, pr.y); started = true; }
+    else trailCtx.lineTo(pr.x, pr.y);
+  }
+  trailCtx.stroke();
+  trailCtx.setLineDash([]);
+}
+function drawMark(pt, color, title, sub, az, el, big) {
+  const pr = projAim(pt.lat, pt.lon, pt.alt, az, el);
+  if (!pr || !onScreenPt(pr)) return false;
+  const r = big ? 12 : 8;
+  trailCtx.beginPath();
+  trailCtx.arc(pr.x, pr.y, r, 0, Math.PI * 2);
+  trailCtx.fillStyle = color + "55";
+  trailCtx.fill();
+  trailCtx.lineWidth = 2.5;
+  trailCtx.strokeStyle = color;
+  trailCtx.stroke();
+  trailCtx.font = "bold 13px system-ui, sans-serif";
+  trailCtx.lineWidth = 3;
+  trailCtx.strokeStyle = "#000";
+  trailCtx.fillStyle = color;
+  trailCtx.strokeText(title, pr.x + r + 6, pr.y - 2);
+  trailCtx.fillText(title, pr.x + r + 6, pr.y - 2);
+  if (sub) {
+    trailCtx.font = "12px system-ui, sans-serif";
+    trailCtx.strokeText(sub, pr.x + r + 6, pr.y + 13);
+    trailCtx.fillStyle = "#fff";
+    trailCtx.fillText(sub, pr.x + r + 6, pr.y + 13);
+  }
+  return true;
+}
+
+// ===== Tracce delle ultime 3 ore di tutti i palloni nel raggio, ognuna col suo colore =====
+function drawOtherTracks(az, el) {
+  for (const { s } of visibleBalloons()) {
+    if (s === chosen) continue;
+    const h = hist[s];
+    const src = h && h.pts && h.pts.length > 1 ? h.pts : (tracks[s] || []);
+    if (src.length < 2) continue;
+    const pts = thin(src, MAX_OTHER_PTS);
+    const color = serialColor(s);
+    trailCtx.beginPath();
+    trailCtx.strokeStyle = color;
+    trailCtx.lineWidth = 2.5;
+    trailCtx.setLineDash([]);
+    let started = false;
+    for (const q of pts) {
+      const pr = projAim(q.lat, q.lon, q.alt, az, el);
+      if (!pr) { started = false; continue; }
+      if (!started) { trailCtx.moveTo(pr.x, pr.y); started = true; }
+      else trailCtx.lineTo(pr.x, pr.y);
+    }
+    trailCtx.stroke();
+    // Piccolo punto sull'ultima posizione nota di questo pallone
+    const last = src[src.length - 1];
+    const pr = projAim(last.lat, last.lon, last.alt, az, el);
+    if (pr && onScreenPt(pr)) {
+      trailCtx.beginPath();
+      trailCtx.arc(pr.x, pr.y, 4, 0, Math.PI * 2);
+      trailCtx.fillStyle = color;
+      trailCtx.fill();
+    }
+  }
+}
+
+function drawHorizon(az, el) {
+  const W = window.innerWidth, H = window.innerHeight;
+  const f = (W / 2) / Math.tan(rad(HFOV / 2));
+  const y = H / 2 + f * Math.tan(rad(el));
+  trailCtx.beginPath();
+  trailCtx.setLineDash([6, 6]);
+  trailCtx.strokeStyle = "rgba(255,255,255,.55)";
+  trailCtx.lineWidth = 1.5;
+  trailCtx.moveTo(0, y);
+  trailCtx.lineTo(W, y);
+  trailCtx.stroke();
+  trailCtx.setLineDash([]);
+  trailCtx.font = "bold 13px system-ui, sans-serif";
+  trailCtx.lineWidth = 3;
+  trailCtx.strokeStyle = "#000";
+  trailCtx.fillStyle = "#fff";
+  const cards = [["N", 0], ["E", 90], ["S", 180], ["O", 270]];
+  for (const [lbl, c] of cards) {
+    const dAz = angDiff(c, az);
+    if (Math.abs(dAz) > HFOV / 2) continue;
+    const x = W / 2 + f * Math.tan(rad(dAz));
+    trailCtx.strokeText(lbl, x - 5, y - 6);
+    trailCtx.fillText(lbl, x - 5, y - 6);
+  }
+  if (y < 0 || y > H) {
+    const msg = y < 0 ? "orizzonte sopra lo schermo" : "orizzonte sotto lo schermo";
+    trailCtx.strokeText(msg, 10, y < 0 ? 14 : H - 10);
+    trailCtx.fillText(msg, 10, y < 0 ? 14 : H - 10);
+  }
+}
+
+function drawTrail(az, el) {
+  const W = window.innerWidth, H = window.innerHeight;
+  trailCtx.clearRect(0, 0, W, H);
+  $("offHint").textContent = "";
+  if (az == null) return;
+  drawHorizon(az, el);
+  drawOtherTracks(az, el);
+  if (!trail) return;
+  strokeBanded(trail.past, az, el);
+  strokePath(trail.ascent, COL_ASC, [10, 7], az, el);
+  strokePath(trail.descent, COL_DESC, [10, 7], az, el);
+  if (trail.launch) drawMark({ lat: trail.launch.lat, lon: trail.launch.lon, alt: 0 }, COL_LAUNCH, "DECOLLO", "", az, el, false);
+  if (trail.landing) drawMark(trail.landing, COL_DESC, "ATTERRAGGIO", "previsto (Tawhiri)", az, el, false);
+  const lc = landCache[chosen];
+  if (lc && lc.res && trail.isNow) drawMark(lc.res, COL_LAND_CORR, "ATTERRAGGIO (profilo)", "", az, el, false);
+  if (!trail.isNow && trail.here) drawMark(trail.here, COL_VIEW, "ORA VISTA", clockAt(trail.vt), az, el, false);
+  if (trail.burst) {
+    const b = trail.burst;
+    const title = b.predicted ? "SCOPPIO PREVISTO" : "SCOPPIO (avvenuto)";
+    const sub = (b.alt / 1000).toFixed(1) + " km · " + clockAt(b.ts);
+    const shown = drawMark(b, COL_BURST, title, sub, az, el, true);
+    if (!shown) {
+      const g = aimTo(b.lat, b.lon, b.alt);
+      const dAz = angDiff(g.az, az);
+      $("offHint").textContent = "Scoppio " + (b.predicted ? "previsto" : "avvenuto") + ": " +
+        (dAz >= 0 ? "a destra " : "a sinistra ") + Math.abs(dAz).toFixed(0) + "°";
+    }
+  }
+}
+
+// ===== Info pallone =====
+function balloonPhase(p) {
+  const sun = sunAzEl(Date.now());
+  const bal = aimTo(p.lat, p.lon, p.alt);
+  const aS = rad(sun.az), eS = rad(sun.el);
+  const aB = rad(bal.az), eB = rad(bal.el);
+  const cosSep = Math.sin(eS) * Math.sin(eB) + Math.cos(eS) * Math.cos(eB) * Math.cos(aS - aB);
+  const sepDeg = deg(Math.acos(Math.max(-1, Math.min(1, cosSep))));
+  return Math.round((1 + Math.cos(rad(180 - sepDeg))) / 2 * 100);
+}
+function balloonDiameter(alt) {
+  const k = Math.log(BAL_D_TOP / BAL_D0) / BAL_Z_TOP;
+  return BAL_D0 * Math.exp(k * Math.max(0, alt));
+}
+function clockAt(ms) { return new Date(ms).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" }); }
+
+function updateInfo() {
+  buildTrail();
+  const p = currentPoint();
+  if (!p) { $("balloonInfo").textContent = "Nessun pallone selezionato."; $("infoTable").innerHTML = ""; $("predStatus").textContent = ""; return; }
+  const g = aimTo(p.lat, p.lon, p.alt);
+  const vNow = vzNow(p);
+  const aNow = altNow(p);
+  const motion = vNow > 0.3 ? "in salita" : vNow < -0.3 ? "in discesa" : "stabile";
+  const ageMin = (Date.now() - p.ts) / 60000;
+  const live = $("source").value === "live";
+  const stale = ageMin > 10 && live;
+  const rec = live ? fcCache[chosen] : null;
+  const lc = live ? landCache[chosen] : null;
+
+  let burstRow;
+  const b = trail && trail.burst;
+  if (b && b.predicted) burstRow = ["Scoppio previsto (Tawhiri)", clockAt(b.ts) + " a quota " + (b.alt / 1000).toFixed(1) + " km"];
+  else if (b) burstRow = ["Scoppio", "avvenuto alle " + clockAt(b.ts) + ", quota max " + (b.alt / 1000).toFixed(1) + " km (dato reale)"];
+  else burstRow = ["Scoppio", rec && rec.err ? "non disponibile: " + rec.err : "in attesa previsione"];
+
+  let landRow;
+  if (trail && trail.landing) {
+    const L = trail.landing;
+    const dk = (aimTo(L.lat, L.lon, 0).slant / 1000).toFixed(1);
+    landRow = ["Atterraggio previsto (Tawhiri)", clockAt(L.ts) + " - a " + dk + " km da te"];
+  } else {
+    landRow = ["Atterraggio previsto (Tawhiri)", rec && rec.err ? "non disponibile: " + rec.err : "in attesa previsione"];
+  }
+
+  let corrRow;
+  if (lc && lc.res) {
+    const R2 = lc.res;
+    const dk2 = (aimTo(R2.lat, R2.lon, 0).slant / 1000).toFixed(1);
+    const passato = R2.ts < Date.now() ? " (ora già passata)" : "";
+    corrRow = ["Atterraggio dal profilo di discesa", clockAt(R2.ts) + passato + " - a " + dk2 + " km da te, altezza sopra il suolo " + R2.hAG.toFixed(0) + " m"];
+  } else if (lc && lc.err) {
+    corrRow = ["Atterraggio dal profilo di discesa", "non calcolato: " + lc.err];
+  } else {
+    corrRow = ["Atterraggio dal profilo di discesa", live ? "in calcolo..." : "solo in live"];
+  }
+  const geoRow = lc && lc.N != null
+    ? ["Calibrazione suolo", "geoide " + lc.N.toFixed(1) + " m (dal decollo). Altezza suolo: Open-Meteo.com (CC BY 4.0)"]
+    : null;
+
+  const descending = vNow < -0.3;
+  const objD = descending ? CHUTE_D : balloonDiameter(aNow);
+  const objName = descending ? "paracadute" : "palloncino";
+  const arcs = objD / g.slant * 206265;
+
+  const launch = trail && trail.launch;
+  const launchRow = launch
+    ? ["Decollo (dai dati)", "alle " + clockAt(launch.ts) + " (" + launch.lat.toFixed(4) + ", " + launch.lon.toFixed(4) + ")"]
+    : ["Decollo", "non visibile nei dati ricevuti"];
+
+  let predLine = "";
+  if (live && chosen && (!rec || rec.err === "in corso")) predLine = "Previsione del vento (Tawhiri): in caricamento...";
+  else if (rec && rec.pts) predLine = "Previsione del vento (Tawhiri): " + rec.pts.length + " punti, a partire dalle " + clockAt(rec.from || Date.now()) + (stale ? " (dati vecchi: la previsione parte dall'ultimo punto ricevuto)" : "");
+  else if (rec) predLine = "Previsione del vento (Tawhiri) non disponibile: " + (rec.err || "nessun dato");
+  $("predStatus").textContent = predLine;
+
+  const note = stale ? " - ATTENZIONE: dato di " + Math.round(ageMin) + " min fa" : "";
+  const trendTxt = vNow > 0.3 ? "↑ sale" : vNow < -0.3 ? "↓ scende" : "stabile";
+  $("balloonInfo").textContent = `Pallone ${chosen}` + (stale ? " (dati non recenti)" : "");
+  const rows = [
+    ["Ora ultimo dato", clockAt(p.ts) + note],
+    ["Quota all'ultimo dato", (p.alt / 1000).toFixed(2) + " km"],
+    ["Quota adesso (stimata)", (aNow / 1000).toFixed(2) + " km"],
+    ["Movimento", trendTxt + " (" + (vNow >= 0 ? "+" : "") + vNow.toFixed(1) + " m/s, media ultimi 3 min)"],
+    ["Direzione di movimento", (p.hd != null ? p.hd.toFixed(0) + "°" : "--") + " (orizzontale " + (p.vh * 3.6).toFixed(1) + " km/h)"],
+    launchRow,
+    burstRow,
+    landRow,
+    corrRow,
+  ];
+  if (geoRow) rows.push(geoRow);
+  rows.push(
+    ["Oggetto visto", objName + ", " + objD.toFixed(2) + " m di diametro (" + arcs.toFixed(1) + " arcsec)"],
+    ["Punti dati ricevuti", (trail ? trail.nPast : 0) + " (passati)" + (trail && trail.nPred ? ", " + trail.nPred + " previsti" : "")],
+    ["Fase del pallone (dal Sole)", balloonPhase(p) + "% illuminata"],
+    ["Distanza", (g.slant / 1000).toFixed(1) + " km"],
+  );
+  $("infoTable").innerHTML = rows.map(([k, v]) => `<tr><td class="dim">${k}</td><td>${v}</td></tr>`).join("");
+}
+
+// ===== Correzione con Sole o Luna =====
+function saveCal() { localStorage.setItem("cal_v5", JSON.stringify({ sinSum, cosSum, n: calCount })); }
+function calibrateOn(name) {
+  const t = name === "Sole" ? astroNow.sun : astroNow.moon;
+  const az = rawAzFiltered();
+  if (az == null || !t) { $("calInfo").textContent = "Sensori non attivi."; return; }
+  const az2 = camAz(), el2 = camEl();
+  const off = Math.hypot(angDiff(t.az, az2), t.el - el2);
+  if (off > 5) { $("calInfo").textContent = "Centra prima il disco del " + name + " nel mirino (ora è a " + off.toFixed(1) + "°)."; return; }
+  const err = angDiff(t.az, az);
+  sinSum += Math.sin(rad(err)); cosSum += Math.cos(rad(err)); calCount++;
+  saveCal(); showCal();
+  $("calInfo").textContent += ` - ultima misura: ${err.toFixed(1)}° (${name})`;
+}
+$("calSunBtn").onclick = () => calibrateOn("Sole");
+$("calMoonBtn").onclick = () => calibrateOn("Luna");
+$("calReset").onclick = () => { sinSum = cosSum = calCount = 0; saveCal(); showCal(); };
+
+// ===== Suono =====
+function soundFor(err) {
+  if (!pointing || err == null) {
+    if (beepTimer) { clearTimeout(beepTimer); beepTimer = null; }
+    return;
+  }
+  if (!audioReady()) {
+    $("arHint").textContent = "Suono silenzioso: tocca lo schermo una volta";
+    if (beepTimer) { clearTimeout(beepTimer); beepTimer = null; }
+    return;
+  }
+  if (beepTimer) return;
+  const cycle = () => {
+    if (!pointing || lastBeepErr == null) { beepTimer = null; return; }
+    const e = lastBeepErr;
+    const centered = e < CENTER_DEG;
+    bip(centered ? 1100 : 700, 0.06, 0.1);
+    beepTimer = setTimeout(cycle, centered ? 120 : Math.max(150, Math.min(1200, e * 20)));
+  };
+  cycle();
+}
+$("testSound").onclick = () => {
+  ensureAudio();
+  setTimeout(() => { bip(880, 0.15, 0.2); setTimeout(() => bip(1320, 0.15, 0.2), 200); }, 100);
+  $("status").textContent = audioReady() ? "Suono attivo" : "Suono bloccato dal browser: tocca di nuovo Test suono";
+};
+
+// ===== Puntamento =====
+function placeAstro(el, dAz, dEl) {
+  const p = projXY(dAz, dEl);
+  if (!onScreenPt(p)) { el.style.display = "none"; return; }
+  el.style.display = "block";
+  el.style.left = p.x + "px";
+  el.style.top = p.y + "px";
+}
+function updateAltHud(p) {
+  const now = performance.now();
+  if (now - lastAltDisplay < 250) return;
+  lastAltDisplay = now;
+  if (!p) { $("arAlt").textContent = "--"; $("arVz").textContent = "--"; return; }
+  const a = altNow(p), v = vzNow(p);
+  $("arAlt").textContent = (a / 1000).toFixed(2) + " km";
+  const arrow = v > 0.3 ? "↑ sale " : v < -0.3 ? "↓ scende " : "stabile ";
+  $("arVz").textContent = arrow + (v >= 0 ? "+" : "") + v.toFixed(1) + " m/s";
+  $("arVz").className = v > 0.3 ? "ok" : v < -0.3 ? "warn" : "";
+}
+function loop() {
+  requestAnimationFrame(loop);
+  const now = Date.now();
+  if (now - lastAstro > 1000) {
+    astroNow = { sun: sunAzEl(now), moon: moonAzEl(now) };
+    lastAstro = now;
+  }
+  const inAR = $("ar").style.display === "block";
+  const az = camAz(), el = camEl();
+  const live = $("source").value === "live";
+  if (inAR && arListOpen && Date.now() - lastArList > 1000) { lastArList = Date.now(); buildArList(); }
+
+  if (chosen && ((!live) || viewTs !== null || playTimer) && performance.now() - lastTrailBuild > 250) buildTrail();
+
+  const p = currentPoint();
+  if (inAR) updateAltHud(p);
+
+  if (inAR && az != null) {
+    const s = astroNow.sun, m = astroNow.moon;
+    $("sunMark").style.display = "none"; $("moonMark").style.display = "none";
+    if (s.el >= 0) placeAstro($("sunMark"), angDiff(s.az, az), s.el - el);
+    if (m.el >= 0) placeAstro($("moonMark"), angDiff(m.az, az), m.el - el);
+    $("calSunBtn").style.display = s.el >= 5 ? "block" : "none";
+    $("calMoonBtn").style.display = m.el >= 5 ? "block" : "none";
+    drawTrail(az, el);
+    drawAirDots(az, el);
+  } else {
+    $("calSunBtn").style.display = "none"; $("calMoonBtn").style.display = "none";
+    trailCtx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+    hideAirDots();
+  }
+
+  if (!p || az == null) { lastBeepErr = null; soundFor(null); $("arrowWrap").style.display = "none"; return; }
+  const g = aimTo(p.lat, p.lon, p.alt);
+  const dAz = angDiff(g.az, az);
+  const dEl = g.el - el;
+  const err = Math.hypot(dAz, dEl);
+  lastBeepErr = err;
+  const centered = err < CENTER_DEG;
+  const perf = performance.now();
+  const W = window.innerWidth, H = window.innerHeight;
+
+  if (perf - lastDisplay > 250) {
+    lastDisplay = perf;
+    $("arDelta").textContent = (dAz >= 0 ? "dx " : "sx ") + Math.abs(dAz).toFixed(1) + "° " + (dEl >= 0 ? "su " : "giù ") + Math.abs(dEl).toFixed(1) + "°";
+    $("arDelta").className = centered ? "ok" : err < 10 ? "warn" : "bad";
+    $("arDist").textContent = (g.slant / 1000).toFixed(1) + " km";
+    $("arHint").textContent = centered ? "Centrato" : "Gira il telefono verso il pallone";
+    $("distLabel").textContent = err.toFixed(1) + "°";
+  }
+
+  const mk = projXY(dAz, dEl);
+  const mkOn = onScreenPt(mk);
+  const m = $("marker");
+  if (inAR && mkOn) {
+    if (markerX == null || Math.hypot(mk.x - markerX, mk.y - markerY) > DEADZONE * (W / HFOV)) {
+      markerX = mk.x; markerY = mk.y;
+    }
+    m.style.display = "block";
+    m.style.left = markerX + "px"; m.style.top = markerY + "px";
+    m.style.borderColor = centered ? "#3ddc84" : err < 10 ? "#ffb020" : "#ff5a5a";
+  } else { m.style.display = "none"; markerX = null; }
+
+  const arrow = $("arrowWrap");
+  if (centered || !inAR) {
+    arrow.style.display = "none";
+  } else {
+    let px = mk.x, py = mk.y;
+    let off = 0;
+    if (mkOn) off = 13 + 6;
+    else {
+      px = Math.min(W - 40, Math.max(40, px));
+      py = Math.min(H - 40, Math.max(40, py));
+    }
+    let ux = px - W / 2, uy = py - H / 2;
+    const len = Math.hypot(ux, uy);
+    if (len < 10) {
+      arrow.style.display = "none";
+    } else {
+      ux /= len; uy /= len;
+      const tipX = px - ux * off, tipY = py - uy * off;
+      const cx = tipX - ux * 20, cy = tipY - uy * 20;
+      const theta = deg(Math.atan2(ux, -uy));
+      arrow.style.display = "block";
+      arrow.style.left = (cx - 8) + "px";
+      arrow.style.top = (cy - 20) + "px";
+      arrow.style.transform = `rotate(${theta}deg)`;
+    }
+  }
+  $("centered").style.display = centered ? "block" : "none";
+
+  soundFor(err);
+}
+
+// ===== Vista AR =====
+function setPointing(on) {
+  pointing = on;
+  $("pointBtn").classList.toggle("active", on);
+  $("pointBtn").textContent = on ? "Suono: ON" : "Suono: OFF";
+}
+async function openAR() {
+  ensureAudio();
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
+    $("video").srcObject = stream;
+    await $("video").play();
+    sizeTrail();
+    $("ar").style.display = "block";
+    setPointing(true);
+    ensureAudio();
+    showCal();
+    updateTimeUI();
+  } catch (err) {
+    $("status").textContent = "Fotocamera non disponibile: " + err.message;
+  }
+}
+function closeAR() {
+  const s = $("video").srcObject;
+  if (s) s.getTracks().forEach(t => t.stop());
+  $("video").srcObject = null;
+  $("ar").style.display = "none";
+  stopPlay();
+  trailCtx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+  setPointing(false);
+  soundFor(null);
+}
+$("pointBtn").addEventListener("click", () => {
+  setPointing(!pointing);
+  if (pointing) ensureAudio();
+});
+$("legendBtn").addEventListener("click", () => {
+  const l = $("legend");
+  l.style.display = l.style.display === "none" ? "block" : "none";
+});
+
+// ===== Palloni nel raggio, selezionabili dalla AR =====
+let arListOpen = false, lastArList = 0;
+const apDots = {};
+function visibleBalloons() {
+  const maxKm = Number($("radiusSel").value);
+  const out = [];
+  const now = Date.now();
+  for (const s of Object.keys(sondes)) {
+    const d = sondes[s];
+    if (now - d.ts > FRESH_MS) continue;
+    const g = aimTo(d.lat, d.lon, d.alt);
+    if (g.el <= 0) continue;
+    if (maxKm > 0 && g.slant / 1000 > maxKm) continue;
+    out.push({ s, g, d });
+  }
+  out.sort((a, b) => a.g.slant - b.g.slant);
+  return out;
+}
+function drawAirDots(az, el) {
+  const box = $("arPoints");
+  const seen = new Set();
+  for (const { s, d } of visibleBalloons()) {
+    const p = projAim(d.lat, d.lon, d.alt, az, el);
+    if (!p || !onScreenPt(p)) continue;
+    seen.add(s);
+    let dot = apDots[s];
+    if (!dot) {
+      dot = document.createElement("div");
+      dot.className = "apDot";
+      dot.textContent = s;
+      dot.onclick = () => selectFromAR(s);
+      box.appendChild(dot);
+      apDots[s] = dot;
+    }
+    dot.style.left = p.x + "px";
+    dot.style.top = p.y + "px";
+    dot.style.display = "block";
+    dot.style.borderColor = serialColor(s);
+    dot.classList.toggle("sel", s === chosen);
+  }
+  for (const s of Object.keys(apDots)) if (!seen.has(s)) apDots[s].style.display = "none";
+}
+function hideAirDots() {
+  for (const s of Object.keys(apDots)) apDots[s].style.display = "none";
+}
+function buildArList() {
+  const box = $("arList");
+  const list = visibleBalloons();
+  box.innerHTML = list.length
+    ? list.map(({ s, g }) => `<button class="arRow${s === chosen ? " sel" : ""}" data-s="${s}">${s} · ${(g.slant / 1000).toFixed(0)} km · az ${g.az.toFixed(0)}° · el ${g.el.toFixed(1)}°</button>`).join("")
+    : '<div class="dim">Nessun pallone nel raggio scelto.</div>';
+  box.querySelectorAll(".arRow").forEach(b => b.onclick = () => selectFromAR(b.dataset.s));
+}
+function selectFromAR(s) {
+  chooseBalloon(s);
+  arListOpen = false;
+  $("arList").style.display = "none";
+}
+$("arListBtn").onclick = () => {
+  arListOpen = !arListOpen;
+  $("arList").style.display = arListOpen ? "block" : "none";
+  if (arListOpen) { buildArList(); lastArList = Date.now(); }
+};
+
+$("startBtn").onclick = startSensors;
+$("refreshBtn").onclick = refresh;
+$("radiusSel").onchange = () => { renderList(); refreshHistories(); };
+$("arBtn").onclick = openAR;
+$("arClose").onclick = closeAR;
+
+// ===== Avvio =====
+$("arBtn").disabled = false;
+updateTimeUI();
+initLocation();
+refresh();
+setInterval(refresh, REFRESH_MS);
+requestAnimationFrame(loop);
+
+}); // fine DOMContentLoaded
+</script>
+</body>
+</html>
