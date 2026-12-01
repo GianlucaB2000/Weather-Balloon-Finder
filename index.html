@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Puntamento pallone v8</title>
+<title>Puntamento pallone v9</title>
 <style>
 :root{color-scheme:dark;--bg:#0b1020;--fg:#e8edf7;--dim:#8a94a8;--ok:#3ddc84;--warn:#ffb020;--bad:#ff5a5a;--card:#121a30;--line:#22304f}
 *{box-sizing:border-box}
@@ -26,8 +26,9 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
 #ar{position:fixed;inset:0;display:none;background:#000;z-index:10}
 #ar video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 #marker{position:absolute;width:44px;height:44px;margin:-22px 0 0 -22px;border:3px solid var(--ok);border-radius:50%;pointer-events:none;display:none}
-#arrowWrap{position:absolute;left:50%;top:38%;width:90px;height:90px;margin:-45px 0 0 -45px;pointer-events:none;display:none}
-#arrowWrap svg{width:100%;height:100%}
+#arrowWrap{position:absolute;left:50%;top:50%;width:0;height:0;pointer-events:none;display:none}
+#arrowInner{position:absolute;left:-10px;top:-92px;width:20px;height:44px}
+#arrowInner svg{width:100%;height:100%;display:block}
 #centered{position:absolute;left:0;right:0;top:38%;text-align:center;margin-top:-20px;font-size:26px;font-weight:700;color:var(--ok);text-shadow:0 0 8px #000;display:none;pointer-events:none}
 #crosshair{position:absolute;left:50%;top:50%;width:44px;height:44px;margin:-22px 0 0 -22px;border:2px solid rgba(255,255,255,.8);border-radius:50%;pointer-events:none}
 #crosshair .dot{position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;background:#fff;border-radius:50%}
@@ -52,8 +53,8 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
 </head>
 <body>
 
-<h1>Puntamento pallone v8</h1>
-<div class="dim" id="status">v8 - Avvio in corso.</div>
+<h1>Puntamento pallone v9</h1>
+<div class="dim" id="status">v9 - Avvio in corso.</div>
 
 <div class="card">
   <div class="row"><button id="startBtn" class="big" style="display:none">Attiva sensori</button></div>
@@ -87,6 +88,7 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
   <div class="dim">Pallone</div>
   <div id="balloonInfo" class="dim">Nessun pallone selezionato.</div>
   <table style="margin-top:8px"><tbody id="infoTable"></tbody></table>
+  <div class="dim" id="predStatus" style="margin-top:6px"></div>
 </div>
 
 <div class="card">
@@ -117,8 +119,10 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
 </div>
 
 <div class="card">
-  <div class="dim">Debug SondeHub</div>
+  <div class="dim">Debug SondeHub (posizioni)</div>
   <pre id="debug">--</pre>
+  <div class="dim">Debug SondeHub (previsione)</div>
+  <pre id="debugPred">--</pre>
 </div>
 
 <div id="ar">
@@ -128,9 +132,9 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
   <div id="distLabel"></div>
   <div id="sunMark" class="astro" data-label="SOLE"></div>
   <div id="moonMark" class="astro" data-label="LUNA"></div>
-  <div id="arrowWrap">
-    <svg viewBox="0 0 100 100"><polygon points="50,6 86,70 62,70 62,94 38,94 38,70 14,70" fill="#ffb020" stroke="#000" stroke-width="2"/></svg>
-  </div>
+  <div id="arrowWrap"><div id="arrowInner">
+    <svg viewBox="0 0 20 44"><polygon points="10,0 20,16 13,16 13,44 7,44 7,16 0,16" fill="#ffb020" stroke="#000" stroke-width="1"/></svg>
+  </div></div>
   <div id="centered">CENTRATO</div>
   <button id="arClose">Chiudi</button>
   <button id="calSunBtn">Calibra su Sole</button>
@@ -154,14 +158,16 @@ document.addEventListener("DOMContentLoaded", () => {
 // ===== Impostazioni =====
 const OBS = { lat: 40.0146, lon: 18.1700, h: 50 };
 const SH = "https://api.v2.sondehub.org/sondes/telemetry";
+const SH_PRED = "https://api.v2.sondehub.org/predictions";
 const REFRESH_MS = 20000;
+const PRED_MS = 5 * 60 * 1000;
 const R = 6371000;
 const BURST_ALT = 32000;
 const SCALE_H = 8500;
 const HFOV = 65, VFOV = 48;
 const DEADZONE = 0.3;
 const CENTER_DEG = 3;
-const FRESH_MS = 3 * 3600 * 1000;      // oltre 3 ore = "vecchio"
+const FRESH_MS = 3 * 3600 * 1000;
 
 // ===== Stato =====
 let fAzX = 0, fAzY = 0, fEl = null, fVel = 0;
@@ -173,6 +179,7 @@ let replayStartWall = 0, replayStartTrack = 0, replayRunning = false, replayPaus
 let lastDisplay = 0, markerX = null, markerY = null;
 let sensorsOn = false, quatActive = false, absoluteSeen = false;
 let astroNow = { sun: null, moon: null }, lastAstro = 0;
+let predCache = {};
 
 const $ = id => document.getElementById(id);
 const rad = d => d * Math.PI / 180, deg = r => r * 180 / Math.PI;
@@ -242,6 +249,14 @@ function aimTo(lat, lon, alt) {
   return { az, el, slant };
 }
 
+// Proiezione prospettica: angoli di scarto -> pixel sullo schermo
+function projXY(dAz, dEl) {
+  const W = window.innerWidth, H = window.innerHeight;
+  const fx = (W / 2) / Math.tan(rad(HFOV / 2));
+  const fy = (H / 2) / Math.tan(rad(VFOV / 2));
+  return { x: W / 2 + fx * Math.tan(rad(dAz)), y: H / 2 - fy * Math.tan(rad(dEl)) };
+}
+
 // ===== Audio =====
 function ensureAudio() {
   if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -260,9 +275,9 @@ function bip(freq, dur, vol) {
   o.start(t); o.stop(t + dur + 0.02);
 }
 
-// ===== Sensori: tentativo automatico; se il browser lo blocca, parte al primo tocco ovunque =====
+// ===== Sensori =====
 async function startSensors() {
-  if (sensorsOn) return;
+  if (sensorsOn) return true;
   try {
     if (typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function") {
       const p = await DeviceOrientationEvent.requestPermission();
@@ -285,19 +300,17 @@ async function startSensors() {
   }
   window.addEventListener("deviceorientationabsolute", e => { absoluteSeen = true; if (!quatActive) onOrientation(e); }, true);
   window.addEventListener("deviceorientation", e => { if (!absoluteSeen && !quatActive) onOrientation(e); }, true);
-  $("status").textContent = "v8 - Sensori attivi: sensore " + sensorName + ".";
+  $("status").textContent = "v9 - Sensori attivi: sensore " + sensorName + ".";
   return true;
 }
-// Primo tocco ovunque sullo schermo, usato se il browser ha bloccato i sensori
 document.addEventListener("pointerdown", async function firstTouch() {
   if (sensorsOn) return;
   const ok = await startSensors();
   if (ok) document.removeEventListener("pointerdown", firstTouch);
 });
-// Tentativo automatico all'apertura
 startSensors();
 
-// ===== Dati SondeHub =====
+// ===== Dati SondeHub: posizioni =====
 async function fetchTelemetry(params) {
   const url = SH + "?" + new URLSearchParams(params).toString();
   const r = await fetch(url);
@@ -328,11 +341,48 @@ async function refresh() {
       sondes[serial] = pts[pts.length - 1];
     }
     renderList();
-    $("status").textContent = `v8 - Aggiornato alle ${new Date().toLocaleTimeString("it-IT")} - palloni: ${Object.keys(sondes).length}`;
+    $("status").textContent = `v9 - Aggiornato alle ${new Date().toLocaleTimeString("it-IT")} - palloni: ${Object.keys(sondes).length}`;
+    if (chosen && $("source").value === "live") refreshPrediction(chosen);
   } catch (err) {
     $("status").textContent = "Errore dati: " + err.message;
   }
 }
+
+// ===== Dati SondeHub: previsione di atterraggio =====
+// Legge la traiettoria prevista: prende l'ultimo punto dell'ultima fase.
+function parseLanding(j, serial) {
+  let obj = null;
+  if (Array.isArray(j)) obj = j[0];
+  else if (j && j[serial]) obj = j[serial];
+  else if (j && typeof j === "object") obj = Object.values(j)[0];
+  if (!obj) return null;
+  const stages = obj.prediction || obj.predictions || [];
+  const last = Array.isArray(stages) ? stages[stages.length - 1] : null;
+  const traj = last ? (last.trajectory || last) : null;
+  if (!Array.isArray(traj) || !traj.length) return null;
+  const p = traj[traj.length - 1];
+  const ts = Date.parse(p.datetime);
+  if (isNaN(ts) || typeof p.latitude !== "number" || typeof p.longitude !== "number") return null;
+  return { ts, lat: p.latitude, lon: p.longitude };
+}
+async function refreshPrediction(serial) {
+  const c = predCache[serial];
+  if (c && Date.now() - c.t < PRED_MS) return;
+  predCache[serial] = { t: Date.now(), landing: null, err: "in corso" };
+  try {
+    const url = SH_PRED + "?vehicles=" + encodeURIComponent(serial);
+    const r = await fetch(url);
+    const text = await r.text();
+    $("debugPred").textContent = `HTTP ${r.status} - ${url}\n` + text.slice(0, 400);
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const landing = parseLanding(JSON.parse(text), serial);
+    predCache[serial] = { t: Date.now(), landing, err: landing ? null : "formato non riconosciuto" };
+  } catch (e) {
+    predCache[serial] = { t: Date.now(), landing: null, err: e.message };
+  }
+  if (chosen === serial) updateInfo();
+}
+
 function rowHtml(s, g, d) {
   return `<tr><td><a href="#" data-s="${s}" style="color:#8ab4ff">${s}</a></td>
      <td>${g.az.toFixed(0)}°</td><td>${g.el.toFixed(1)}°</td>
@@ -350,8 +400,7 @@ function renderList() {
   }
   fresh.sort((a, b) => a.g.slant - b.g.slant);
   old.sort((a, b) => b.d.ts - a.d.ts);
-  const tb = $("list");
-  tb.innerHTML = fresh.length
+  $("list").innerHTML = fresh.length
     ? fresh.map(({ s, g, d }) => rowHtml(s, g, d)).join("")
     : '<tr><td colspan="5" class="dim">Nessun pallone sopra l\'orizzonte nelle ultime 3 ore.</td></tr>';
   $("oldList").innerHTML = old.length
@@ -363,6 +412,7 @@ function chooseBalloon(serial) {
   chosen = serial;
   if ($("source").value === "replay") startReplay(serial);
   updateInfo();
+  if ($("source").value === "live") refreshPrediction(serial);
 }
 
 // ===== Replay =====
@@ -469,41 +519,57 @@ function balloonPhase(p) {
   const sepDeg = deg(Math.acos(Math.max(-1, Math.min(1, cosSep))));
   return Math.round((1 + Math.cos(rad(180 - sepDeg))) / 2 * 100);
 }
-// Velocità di discesa mediata sugli ultimi 5 punti (riduce il rumore dei singoli dati)
 function smoothedVz(serial, ts) {
   const pts = tracks[serial] || [];
   const near = pts.filter(q => q.ts <= ts).slice(-5);
   if (!near.length) return 0;
   return near.reduce((s, q) => s + q.vz, 0) / near.length;
 }
-// Tempo di discesa con densità dell'aria crescente verso terra (v ∝ 1/√ρ, ρ ∝ e^(-h/H))
 function descentMinutes(alt, vz) {
   const k = 2 * SCALE_H;
   return k * (Math.exp(Math.max(0, alt) / k) - 1) / Math.abs(vz) / 60;
 }
 function clockAt(ms) { return new Date(ms).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" }); }
+
 function updateInfo() {
   const p = currentPoint();
-  if (!p) { $("balloonInfo").textContent = "Nessun pallone selezionato."; $("infoTable").innerHTML = ""; return; }
+  if (!p) { $("balloonInfo").textContent = "Nessun pallone selezionato."; $("infoTable").innerHTML = ""; $("predStatus").textContent = ""; return; }
   const g = aimTo(p.lat, p.lon, p.alt);
   const apparentArcsec = (2 / g.slant) * 180 / Math.PI * 3600;
   const motion = p.vz > 0.1 ? "in salita" : p.vz < -0.1 ? "in discesa" : "stabile";
   const ageMin = (Date.now() - p.ts) / 60000;
   const stale = ageMin > 10 && $("source").value === "live";
-  const vzS = smoothedVz(chosen, p.ts);
 
-  let timeRow;
+  // Atterraggio: prima la previsione di SondeHub, altrimenti stima locale
+  const pred = $("source").value === "live" ? predCache[chosen] : null;
+  let timeRow, predLine;
   if (p.vz > 0.1 && p.alt < BURST_ALT) {
     const mins = (BURST_ALT - p.alt) / p.vz / 60;
     timeRow = ["Scoppio stimato", clockAt(p.ts + mins * 60000) + " (scoppio a " + BURST_ALT / 1000 + " km)"];
-  } else if (vzS < -0.5) {
-    const mins = descentMinutes(p.alt, vzS);
-    timeRow = ["Atterraggio stimato", clockAt(p.ts + mins * 60000) + " (discesa media " + vzS.toFixed(1) + " m/s, modello aria)"];
+  } else if (pred && pred.landing) {
+    const L = pred.landing;
+    const dk = (aimTo(L.lat, L.lon, 0).slant / 1000).toFixed(1);
+    timeRow = ["Atterraggio previsto (SondeHub)", clockAt(L.ts) + " - a " + dk + " km da te"];
   } else {
-    timeRow = ["Tempo stimato", "non stimabile"];
+    const vzS = smoothedVz(chosen, p.ts);
+    if (vzS < -0.5) {
+      const mins = descentMinutes(p.alt, vzS);
+      timeRow = ["Atterraggio stimato (locale)", clockAt(p.ts + mins * 60000) + " (modello aria)"];
+    } else {
+      timeRow = ["Tempo stimato", "non stimabile"];
+    }
   }
-  const note = stale ? " - ATTENZIONE: dato di " + Math.round(ageMin) + " min fa" : "";
+  if (pred) {
+    predLine = pred.landing ? "Previsione SondeHub aggiornata alle " + clockAt(pred.t)
+      : "Previsione SondeHub non disponibile (" + (pred.err || "nessun dato") + "): mostro la stima locale.";
+  } else if ($("source").value === "live") {
+    predLine = "Previsione SondeHub: in caricamento...";
+  } else {
+    predLine = "";
+  }
+  $("predStatus").textContent = predLine;
 
+  const note = stale ? " - ATTENZIONE: dato di " + Math.round(ageMin) + " min fa" : "";
   $("balloonInfo").textContent = `Pallone ${chosen}` + (stale ? " (dati non recenti)" : "");
   $("infoTable").innerHTML = [
     ["Ora ultimo dato", clockAt(p.ts) + note],
@@ -559,13 +625,13 @@ $("testSound").onclick = () => {
 };
 
 // ===== Puntamento =====
-function placeMark(el, dAz, dEl) {
-  const W = window.innerWidth, H = window.innerHeight;
+function placeAstro(el, dAz, dEl) {
   const onScreen = Math.abs(dAz) < HFOV / 2 && Math.abs(dEl) < VFOV / 2;
   if (!onScreen) { el.style.display = "none"; return; }
+  const p = projXY(dAz, dEl);
   el.style.display = "block";
-  el.style.left = (W / 2 + (dAz / (HFOV / 2)) * (W / 2)) + "px";
-  el.style.top = (H / 2 - (dEl / (VFOV / 2)) * (H / 2)) + "px";
+  el.style.left = p.x + "px";
+  el.style.top = p.y + "px";
 }
 function loop() {
   requestAnimationFrame(loop);
@@ -580,8 +646,8 @@ function loop() {
   if (inAR && az != null) {
     const s = astroNow.sun, m = astroNow.moon;
     $("sunMark").style.display = "none"; $("moonMark").style.display = "none";
-    if (s.el >= 0) placeMark($("sunMark"), angDiff(s.az, az), s.el - el);
-    if (m.el >= 0) placeMark($("moonMark"), angDiff(m.az, az), m.el - el);
+    if (s.el >= 0) placeAstro($("sunMark"), angDiff(s.az, az), s.el - el);
+    if (m.el >= 0) placeAstro($("moonMark"), angDiff(m.az, az), m.el - el);
     $("calSunBtn").style.display = s.el >= 5 ? "block" : "none";
     $("calMoonBtn").style.display = m.el >= 5 ? "block" : "none";
   } else {
@@ -589,7 +655,7 @@ function loop() {
   }
 
   const p = currentPoint();
-  if (!p || az == null) { lastBeepErr = null; soundFor(null); return; }
+  if (!p || az == null) { lastBeepErr = null; soundFor(null); $("arrowWrap").style.display = "none"; return; }
   const g = aimTo(p.lat, p.lon, p.alt);
   const dAz = angDiff(g.az, az);
   const dEl = g.el - el;
@@ -607,17 +673,25 @@ function loop() {
     $("distLabel").textContent = err.toFixed(1) + "°";
   }
 
+  // Freccia: ruota attorno al mirino e punta nella direzione angolare reale del pallone
   const arrow = $("arrowWrap");
-  arrow.style.display = centered ? "none" : "block";
-  arrow.firstElementChild.style.transform = `rotate(${deg(Math.atan2(dAz, dEl))}deg)`;
+  if (centered) {
+    arrow.style.display = "none";
+  } else {
+    // Angolo sullo schermo: 0 = in alto, positivo = verso destra (in senso orario)
+    const theta = deg(Math.atan2(dAz * Math.cos(rad(el)), dEl));
+    arrow.style.display = "block";
+    arrow.style.transform = `rotate(${theta}deg)`;
+  }
   $("centered").style.display = centered ? "block" : "none";
 
+  // Cerchio del pallone
   const m = $("marker");
   if (inAR && Math.abs(dAz) < HFOV / 2 && Math.abs(dEl) < VFOV / 2) {
-    const W = window.innerWidth, H = window.innerHeight;
-    const x = W / 2 + (dAz / (HFOV / 2)) * (W / 2);
-    const y = H / 2 - (dEl / (VFOV / 2)) * (H / 2);
-    if (markerX == null || Math.hypot(x - markerX, y - markerY) > DEADZONE * (W / HFOV)) { markerX = x; markerY = y; }
+    const pt = projXY(dAz, dEl);
+    if (markerX == null || Math.hypot(pt.x - markerX, pt.y - markerY) > DEADZONE * (window.innerWidth / HFOV)) {
+      markerX = pt.x; markerY = pt.y;
+    }
     m.style.display = "block";
     m.style.left = markerX + "px"; m.style.top = markerY + "px";
     m.style.borderColor = centered ? "#3ddc84" : err < 10 ? "#ffb020" : "#ff5a5a";
