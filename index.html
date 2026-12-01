@@ -41,6 +41,7 @@ pre{white-space:pre-wrap;word-break:break-all;font-size:11px;color:var(--dim);ma
 #pointBtn{width:100%;padding:22px;font-size:18px;background:#1d3a2a;border-color:var(--ok);user-select:none;-webkit-user-select:none}
 #pointBtn.active{background:var(--ok);color:#000}
 #calArBtn{position:absolute;left:8px;top:calc(env(safe-area-inset-top,0px) + 8px);background:rgba(18,26,48,.9)}
+#calHelp{position:absolute;left:8px;right:8px;top:calc(env(safe-area-inset-top,0px) + 56px);background:rgba(0,0,0,.75);color:#fff;border-radius:10px;padding:10px;font-size:14px;display:none}
 </style>
 </head>
 <body>
@@ -101,17 +102,17 @@ pre{white-space:pre-wrap;word-break:break-all;font-size:11px;color:var(--dim);ma
 </div>
 
 <div class="card">
-  <div class="row"><b>Calibrazione con Sole o Luna</b></div>
+  <div class="row"><b>Correzione con Sole o Luna</b></div>
+  <div class="dim">Serve per allineare la bussola. Si fa dalla vista AR: punti il telefono verso il Sole o la Luna, centri il cerchio bianco sull'astro e premi "Correggi con Sole/Luna". Se è giorno, usa il Sole solo con filtro solare certificato.</div>
   <div class="row">
-    <button id="calReset">Azzera</button>
+    <button id="calReset">Azzera correzione</button>
   </div>
-  <div class="dim">Apri la vista AR, centra il disco del Sole o della Luna nel mirino e premi "Calibra su disco".</div>
   <div class="dim" id="calInfo">Correzione: non fatta</div>
 </div>
 
 <div class="card">
   <button id="arBtn" class="big" disabled>Apri vista AR</button>
-  <div class="dim">Usa la fotocamera posteriore. Si attiva dopo aver acceso i sensori e scelto un pallone.</div>
+  <div class="dim">Usa la fotocamera posteriore. Serve aver premuto "Attiva sensori" e scelto un pallone.</div>
 </div>
 
 <div class="card">
@@ -129,7 +130,8 @@ pre{white-space:pre-wrap;word-break:break-all;font-size:11px;color:var(--dim);ma
   </div>
   <div id="centered">CENTRATO</div>
   <button id="arClose">Chiudi</button>
-  <button id="calArBtn">Calibra su disco</button>
+  <button id="calArBtn">Correggi con Sole/Luna</button>
+  <div id="calHelp">Punta il telefono sull'astro, centra il cerchio bianco sul disco luminoso, poi premi di nuovo "Correggi con Sole/Luna" e scegli quale astro stai guardando.</div>
   <div id="arHud">
     <div id="arWarn" class="warnbox" style="display:none">Bussola non calibrata: la direzione può essere sbagliata di decine di gradi.</div>
     <div class="row" style="justify-content:space-between">
@@ -165,6 +167,7 @@ let pointing = false;
 let audioCtx = null, beepTimer = null, lastBeepErr = null;
 let replayStartWall = 0, replayStartTrack = 0, replayRunning = false, replayPaused = false, pausedAt = 0;
 let lastDisplay = 0, markerX = null, markerY = null;
+let sensorsOn = false;
 
 const $ = id => document.getElementById(id);
 const rad = d => d * Math.PI / 180, deg = r => r * 180 / Math.PI;
@@ -176,7 +179,7 @@ try {
 } catch (e) {}
 function currentOffset() { return calCount ? deg(Math.atan2(sinSum, cosSum)) : 0; }
 function showCal() {
-  $("calInfo").textContent = calCount ? `Correzione ${currentOffset().toFixed(1)}° (${calCount} misure)` : "Correzione: non fatta";
+  $("calInfo").textContent = calCount ? `Correzione attiva: ${currentOffset().toFixed(1)}° (da ${calCount} misure)` : "Correzione: non fatta";
   $("arWarn").style.display = calCount || testOn ? "none" : "block";
 }
 showCal();
@@ -238,7 +241,10 @@ function bip(freq, dur, vol) {
 }
 
 // ===== Sensori =====
+// Su Android il permesso va richiesto con un tocco: lo fa il pulsante Attiva sensori.
+// Dopo il primo tocco i sensori restano attivi finché la pagina è aperta.
 async function startSensors() {
+  if (sensorsOn) return;
   ensureAudio();
   try {
     if (typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function") {
@@ -249,6 +255,7 @@ async function startSensors() {
     $("status").textContent = "Sensori non disponibili: " + err.message + ". Serve HTTPS.";
     return;
   }
+  sensorsOn = true;
   let absoluteSeen = false;
   window.addEventListener("deviceorientationabsolute", e => { absoluteSeen = true; onOrientation(e); }, true);
   window.addEventListener("deviceorientation", e => { if (!absoluteSeen) onOrientation(e); }, true);
@@ -442,14 +449,14 @@ function updateInfo() {
   const motion = p.vz > 0.1 ? "in salita" : p.vz < -0.1 ? "in discesa" : "stabile";
   const age = Date.now() - p.ts;
 
-  let burstRow;
+  // Tempo allo scoppio se sale sotto quota di scoppio; tempo all'atterraggio se scende
+  let timeRow;
   if (p.vz > 0.1 && p.alt < BURST_ALT) {
-    burstRow = ["Tempo stimato allo scoppio", Math.round((BURST_ALT - p.alt) / p.vz / 60) + " min (scoppio a " + BURST_ALT / 1000 + " km)"];
-  } else if (p.alt >= BURST_ALT && p.vz < -0.1) {
-    // dopo lo scoppio: tempo stimato all'atterraggio a quota 0 con la velocità di discesa attuale
-    burstRow = ["Tempo stimato all'atterraggio", Math.round(p.alt / -p.vz / 60) + " min (da " + (p.alt / 1000).toFixed(1) + " km)"];
+    timeRow = ["Tempo stimato allo scoppio", Math.round((BURST_ALT - p.alt) / p.vz / 60) + " min (scoppio a " + BURST_ALT / 1000 + " km)"];
+  } else if (p.vz < -0.5) {
+    timeRow = ["Tempo stimato all'atterraggio", Math.round(p.alt / -p.vz / 60) + " min (stima con la velocità attuale)"];
   } else {
-    burstRow = ["Tempo stimato", "non stimabile"];
+    timeRow = ["Tempo stimato", "non stimabile"];
   }
 
   $("balloonInfo").textContent = `Pallone ${chosen}` + (age > 10 * 60000 && $("source").value === "live" ? " (dati non recenti)" : "");
@@ -457,7 +464,7 @@ function updateInfo() {
     ["Quota", (p.alt / 1000).toFixed(2) + " km"],
     ["Velocità verticale", (p.vz >= 0 ? "+" : "") + p.vz.toFixed(1) + " m/s (" + motion + ")"],
     ["Direzione di movimento", (p.hd != null ? p.hd.toFixed(0) + "°" : "--") + " (orizzontale " + (p.vh * 3.6).toFixed(1) + " km/h)"],
-    burstRow,
+    timeRow,
     ["Dimensione apparente", apparentArcsec.toFixed(1) + " arcsec"],
     ["Magnitudine", "non calcolata"],
     ["Fase del pallone (dal Sole)", balloonPhase(p).illum + "% illuminata"],
@@ -479,21 +486,25 @@ $("centerMe").onclick = () => {
 };
 $("resetTest").onclick = () => { testAz = 0; testEl = 0; testOn = false; $("testInfo").textContent = "Test: non attivo"; showCal(); };
 
-// ===== Calibrazione =====
+// ===== Correzione con Sole o Luna =====
 function saveCal() { localStorage.setItem("cal_v5", JSON.stringify({ sinSum, cosSum, n: calCount })); }
 function calibrateOn(target) {
   const az = rawAzFiltered();
   if (az == null) { $("calInfo").textContent = "Sensori non attivi."; return; }
   const s = target === "sun" ? sunAzEl(Date.now()) : moonAzEl(Date.now());
-  if (s.el < 5) { $("calInfo").textContent = (target === "sun" ? "Il Sole" : "La Luna") + " è troppo bassa (" + s.el.toFixed(0) + "°)."; return; }
+  const name = target === "sun" ? "Il Sole" : "La Luna";
+  if (s.el < 5) { $("calInfo").textContent = name + " è troppo bassa nel cielo (" + s.el.toFixed(0) + "°): non si può usare."; return; }
   const err = angDiff(s.az, az);
   sinSum += Math.sin(rad(err)); cosSum += Math.cos(rad(err)); calCount++;
   saveCal(); showCal();
-  $("calInfo").textContent += ` - ultima misura ${err.toFixed(1)}°`;
+  $("calInfo").textContent += ` - ultima misura: ${err.toFixed(1)}° (${name} usato)`;
+  $("calHelp").style.display = "none";
 }
 $("calReset").onclick = () => { sinSum = cosSum = calCount = 0; saveCal(); showCal(); };
 $("calArBtn").onclick = () => {
-  const astro = confirm("OK = disco della Luna. Annulla = disco del Sole.") ? "moon" : "sun";
+  const help = $("calHelp");
+  if (help.style.display !== "block") { help.style.display = "block"; return; }
+  const astro = confirm("Stai puntando la LUNA?\nOK = Luna\nAnnulla = Sole") ? "moon" : "sun";
   calibrateOn(astro);
 };
 
@@ -507,10 +518,10 @@ function soundFor(err) {
   const cycle = () => {
     if (!pointing || lastBeepErr == null) { beepTimer = null; return; }
     const e = lastBeepErr;
-    const pitch = e < 3 ? 1320 : 660 + Math.max(0, 60 - e) * 8;
-    bip(pitch, 0.07, 0.15);
-    // intervallo: da 1500 ms (lontano) a 80 ms (sul pallone)
-    const interval = Math.max(80, Math.min(1500, e * 25));
+    const pitch = e < 3 ? 1000 : 660 + Math.max(0, 60 - e) * 6;
+    bip(pitch, 0.08, 0.12);
+    // sul pallone: intervallo lungo (~1 bip al secondo), lontano: bip radi
+    const interval = e < 3 ? 1000 : Math.max(400, Math.min(1500, e * 25));
     beepTimer = setTimeout(cycle, interval);
   };
   cycle();
@@ -581,6 +592,7 @@ function closeAR() {
   if (s) s.getTracks().forEach(t => t.stop());
   $("video").srcObject = null;
   $("ar").style.display = "none";
+  $("calHelp").style.display = "none";
   pointing = false;
   $("pointBtn").classList.remove("active");
   $("pointBtn").textContent = "Suono: OFF (tocca per attivare)";
