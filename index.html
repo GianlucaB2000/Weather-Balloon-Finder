@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Puntamento pallone v11</title>
+<title>Puntamento pallone v12</title>
 <style>
 :root{color-scheme:dark;--bg:#0b1020;--fg:#e8edf7;--dim:#8a94a8;--ok:#3ddc84;--warn:#ffb020;--bad:#ff5a5a;--card:#121a30;--line:#22304f}
 *{box-sizing:border-box}
@@ -25,6 +25,7 @@ pre{white-space:pre-wrap;word-break:break-all;font-size:11px;color:var(--dim);ma
 details summary{cursor:pointer;color:var(--dim);margin:8px 0}
 #ar{position:fixed;inset:0;display:none;background:#000;z-index:10}
 #ar video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#trail{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 #marker{position:absolute;width:26px;height:26px;margin:-13px 0 0 -13px;border:2px solid var(--ok);border-radius:50%;pointer-events:none;display:none}
 #arrowWrap{position:absolute;width:16px;height:40px;pointer-events:none;display:none}
 #arrowWrap svg{width:100%;height:100%;display:block}
@@ -46,14 +47,16 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
 #calSunBtn{top:calc(env(safe-area-inset-top,0px) + 8px)}
 #calMoonBtn{top:calc(env(safe-area-inset-top,0px) + 56px)}
 #arHud{position:absolute;left:0;right:0;bottom:0;padding:12px;background:rgba(0,0,0,.65);color:#fff}
+#legend{font-size:12px;color:#ccd;margin:4px 0}
+#offHint{font-size:14px;color:#ff9be8;font-weight:700;min-height:18px}
 #pointBtn{width:100%;padding:22px;font-size:18px;background:#1d3a2a;border-color:var(--ok);user-select:none;-webkit-user-select:none}
 #pointBtn.active{background:var(--ok);color:#000}
 </style>
 </head>
 <body>
 
-<h1>Puntamento pallone v11</h1>
-<div class="dim" id="status">v11 - Avvio in corso.</div>
+<h1>Puntamento pallone v12</h1>
+<div class="dim" id="status">v12 - Avvio in corso.</div>
 
 <div class="card">
   <div class="row"><button id="startBtn" class="big" style="display:none">Attiva sensori</button></div>
@@ -126,6 +129,7 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
 
 <div id="ar">
   <video id="video" playsinline muted></video>
+  <canvas id="trail"></canvas>
   <div id="crosshair"><span class="tick t"></span><span class="tick b"></span><span class="tick l"></span><span class="tick r"></span><span class="dot"></span></div>
   <div id="marker"></div>
   <div id="distLabel"></div>
@@ -145,6 +149,8 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
       <div><div class="dim" style="color:#bbb">Distanza</div><div class="big-num" id="arDist">--</div></div>
     </div>
     <div class="dim" id="arHint" style="color:#ddd">--</div>
+    <div id="offHint"></div>
+    <div id="legend">Bianco: percorso fatto · Blu tratteggiato: salita prevista · Arancio tratteggiato: discesa prevista · Rosa: scoppio</div>
     <button id="pointBtn">Suono: ON (tocca per spegnere)</button>
   </div>
 </div>
@@ -162,12 +168,13 @@ const SH_PRED = "https://api.v2.sondehub.org/predictions";
 const REFRESH_MS = 20000;
 const PRED_MS = 5 * 60 * 1000;
 const R = 6371000;
-const BURST_ALT = 32000;
+const BURST_ALT = 32000;            // usato solo se manca la previsione
 const SCALE_H = 8500;
 const HFOV = 65;
 const DEADZONE = 0.3;
 const CENTER_DEG = 3;
 const FRESH_MS = 3 * 3600 * 1000;
+const COL_PAST = "#ffffff", COL_ASC = "#4da3ff", COL_DESC = "#ff8c1a", COL_BURST = "#ff4fd8";
 
 // ===== Stato =====
 let fAzX = 0, fAzY = 0, fEl = null, fVel = 0;
@@ -180,8 +187,15 @@ let lastDisplay = 0, markerX = null, markerY = null;
 let sensorsOn = false, quatActive = false, absoluteSeen = false;
 let astroNow = { sun: null, moon: null }, lastAstro = 0;
 let predCache = {};
+let trail = null, lastTrailBuild = 0;
 
 const $ = id => document.getElementById(id);
+const trailCanvas = $("trail");
+const trailCtx = trailCanvas.getContext("2d");
+function sizeTrail() { trailCanvas.width = window.innerWidth; trailCanvas.height = window.innerHeight; }
+sizeTrail();
+window.addEventListener("resize", sizeTrail);
+
 const rad = d => d * Math.PI / 180, deg = r => r * 180 / Math.PI;
 const angDiff = (a, b) => ((a - b + 540) % 360) - 180;
 
@@ -198,14 +212,14 @@ showCal();
 
 // ===== Posizione GPS =====
 function initLocation() {
-  if (!navigator.geolocation) { $("status").textContent = "v11 - GPS non disponibile, uso Casarano."; return; }
+  if (!navigator.geolocation) { $("status").textContent = "v12 - GPS non disponibile, uso Casarano."; return; }
   navigator.geolocation.getCurrentPosition(pos => {
     OBS.lat = pos.coords.latitude;
     OBS.lon = pos.coords.longitude;
-    $("status").textContent = `v11 - Posizione GPS: ${OBS.lat.toFixed(4)}, ${OBS.lon.toFixed(4)}`;
+    $("status").textContent = `v12 - Posizione GPS: ${OBS.lat.toFixed(4)}, ${OBS.lon.toFixed(4)}`;
     refresh();
   }, () => {
-    $("status").textContent = "v11 - Posizione non concessa, uso Casarano.";
+    $("status").textContent = "v12 - Posizione non concessa, uso Casarano.";
   }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 600000 });
 }
 
@@ -273,6 +287,15 @@ function onScreenPt(p) {
   const W = window.innerWidth, H = window.innerHeight;
   return p.x >= 0 && p.x <= W && p.y >= 0 && p.y <= H;
 }
+// Proiezione per le linee: senza tagli a 80°, ma senza punti dietro la visuale
+function projAim(lat, lon, alt, az, el) {
+  const g = aimTo(lat, lon, alt);
+  const dAz = angDiff(g.az, az), dEl = g.el - el;
+  if (Math.abs(dAz) > 85 || Math.abs(dEl) > 85) return null;
+  const W = window.innerWidth, H = window.innerHeight;
+  const f = (W / 2) / Math.tan(rad(HFOV / 2));
+  return { x: W / 2 + f * Math.tan(rad(dAz)), y: H / 2 - f * Math.tan(rad(dEl)), dAz, dEl };
+}
 
 // ===== Audio =====
 function ensureAudio() {
@@ -319,7 +342,7 @@ async function startSensors() {
   }
   window.addEventListener("deviceorientationabsolute", e => { absoluteSeen = true; if (!quatActive) onOrientation(e); }, true);
   window.addEventListener("deviceorientation", e => { if (!absoluteSeen && !quatActive) onOrientation(e); }, true);
-  $("status").textContent = "v11 - Sensori attivi: sensore " + sensorName + ".";
+  $("status").textContent = "v12 - Sensori attivi: sensore " + sensorName + ".";
   return true;
 }
 document.addEventListener("pointerdown", async function firstTouch() {
@@ -360,45 +383,55 @@ async function refresh() {
       sondes[serial] = pts[pts.length - 1];
     }
     renderList();
-    $("status").textContent = `v11 - Aggiornato alle ${new Date().toLocaleTimeString("it-IT")} - palloni: ${Object.keys(sondes).length}`;
-    if (chosen && $("source").value === "live") refreshPrediction(chosen);
+    $("status").textContent = `v12 - Aggiornato alle ${new Date().toLocaleTimeString("it-IT")} - palloni: ${Object.keys(sondes).length}`;
+    if (chosen) {
+      if ($("source").value === "live") refreshPrediction(chosen);
+      buildTrail();
+      updateInfo();
+    }
   } catch (err) {
     $("status").textContent = "Errore dati: " + err.message;
   }
 }
 
-// ===== Dati SondeHub: previsione di atterraggio =====
-function parseLanding(j, serial) {
+// ===== Dati SondeHub: previsione (tutta la traiettoria) =====
+// Appiattisce tutte le fasi della previsione in un'unica lista di punti ordinati nel tempo.
+function predPointsFrom(j, serial) {
   let obj = null;
   if (Array.isArray(j)) obj = j[0];
   else if (j && j[serial]) obj = j[serial];
   else if (j && typeof j === "object") obj = Object.values(j)[0];
-  if (!obj) return null;
+  if (!obj) return [];
   const stages = obj.prediction || obj.predictions || [];
-  const last = Array.isArray(stages) ? stages[stages.length - 1] : null;
-  const traj = last ? (last.trajectory || last) : null;
-  if (!Array.isArray(traj) || !traj.length) return null;
-  const p = traj[traj.length - 1];
-  const ts = Date.parse(p.datetime);
-  if (isNaN(ts) || typeof p.latitude !== "number" || typeof p.longitude !== "number") return null;
-  return { ts, lat: p.latitude, lon: p.longitude };
+  const out = [];
+  for (const st of (Array.isArray(stages) ? stages : [])) {
+    const traj = Array.isArray(st) ? st : (st.trajectory || []);
+    for (const p of traj) {
+      const ts = Date.parse(p.datetime);
+      const lat = p.latitude, lon = p.longitude, alt = p.altitude ?? p.alt;
+      if (isNaN(ts) || typeof lat !== "number" || typeof lon !== "number" || typeof alt !== "number") continue;
+      out.push({ ts, lat, lon, alt });
+    }
+  }
+  out.sort((a, b) => a.ts - b.ts);
+  return out;
 }
 async function refreshPrediction(serial) {
   const c = predCache[serial];
   if (c && Date.now() - c.t < PRED_MS) return;
-  predCache[serial] = { t: Date.now(), landing: null, err: "in corso" };
+  predCache[serial] = { t: Date.now(), pts: null, err: "in corso" };
   try {
     const url = SH_PRED + "?vehicles=" + encodeURIComponent(serial);
     const r = await fetch(url);
     const text = await r.text();
     $("debugPred").textContent = `HTTP ${r.status} - ${url}\n` + text.slice(0, 400);
     if (!r.ok) throw new Error("HTTP " + r.status);
-    const landing = parseLanding(JSON.parse(text), serial);
-    predCache[serial] = { t: Date.now(), landing, err: landing ? null : "formato non riconosciuto" };
+    const pts = predPointsFrom(JSON.parse(text), serial);
+    predCache[serial] = { t: Date.now(), pts, err: pts.length ? null : "formato non riconosciuto" };
   } catch (e) {
-    predCache[serial] = { t: Date.now(), landing: null, err: e.message };
+    predCache[serial] = { t: Date.now(), pts: null, err: e.message };
   }
-  if (chosen === serial) updateInfo();
+  if (chosen === serial) { buildTrail(); updateInfo(); }
 }
 
 function rowHtml(s, g, d) {
@@ -429,8 +462,9 @@ function renderList() {
 function chooseBalloon(serial) {
   chosen = serial;
   if ($("source").value === "replay") startReplay(serial);
-  updateInfo();
   if ($("source").value === "live") refreshPrediction(serial);
+  buildTrail();
+  updateInfo();
 }
 
 // ===== Replay =====
@@ -445,6 +479,7 @@ function startReplay(serial) {
   $("pauseBtn").style.display = "inline-block";
   $("pauseBtn").textContent = "Pausa";
   $("status").textContent = "Replay del pallone " + serial;
+  buildTrail();
   updateInfo();
 }
 function replayPlaybackTime() {
@@ -492,6 +527,9 @@ $("source").onchange = () => {
   $("replayRow").style.display = "none";
   $("pauseBtn").style.display = "none";
   if ($("source").value === "replay" && chosen) startReplay(chosen);
+  if ($("source").value === "live" && chosen) refreshPrediction(chosen);
+  buildTrail();
+  updateInfo();
 };
 
 // ===== Posizione Sole e Luna =====
@@ -527,6 +565,122 @@ function moonAzEl(date) {
   return { az: (deg(azM) + 180 + 360) % 360, el: deg(el) };
 }
 
+// ===== Traiettoria: passato, salita prevista, discesa prevista, scoppio =====
+function thin(arr, max) {
+  if (arr.length <= max) return arr;
+  const step = Math.ceil(arr.length / max);
+  const out = [];
+  for (let i = 0; i < arr.length; i += step) out.push(arr[i]);
+  out.push(arr[arr.length - 1]);
+  return out;
+}
+function buildTrail() {
+  lastTrailBuild = performance.now();
+  trail = null;
+  if (!chosen) return;
+  const cur = currentPoint();
+  if (!cur) return;
+  const live = $("source").value === "live";
+  const now = live ? Date.now() : cur.ts;
+  const here = { lat: cur.lat, lon: cur.lon, alt: cur.alt };
+  const tr = tracks[chosen] || [];
+
+  const past = tr.filter(q => q.ts <= now).map(q => ({ lat: q.lat, lon: q.lon, alt: q.alt }));
+  past.push(here);
+
+  let maxQ = null;
+  for (const q of tr) if (!maxQ || q.alt > maxQ.alt) maxQ = q;
+
+  const t = { past: thin(past, 600), ascent: [], descent: [], burst: null, landing: null };
+
+  const pred = live ? predCache[chosen] : null;
+  if (pred && pred.pts && pred.pts.length) {
+    const pts = pred.pts;
+    let bi = 0;
+    for (let i = 1; i < pts.length; i++) if (pts[i].alt > pts[bi].alt) bi = i;
+    const b = pts[bi];
+    t.landing = pts[pts.length - 1];
+    if (b.ts > now) {
+      // Il pallone deve ancora scoppiare: salita prevista e discesa prevista
+      t.burst = { lat: b.lat, lon: b.lon, alt: b.alt, ts: b.ts, predicted: true };
+      t.ascent = [here, ...pts.slice(0, bi + 1).filter(q => q.ts > now)];
+      t.descent = [b, ...pts.slice(bi + 1).filter(q => q.ts > now)];
+    } else {
+      // Scoppio già avvenuto: il resto previsto è solo discesa
+      t.descent = [here, ...pts.filter(q => q.ts > now)];
+    }
+  }
+  // Scoppio reale dal dato di telemetria, se il pallone è già sceso di almeno 300 m dal massimo
+  if (!t.burst && maxQ && maxQ.ts <= now && maxQ.alt - cur.alt > 300) {
+    t.burst = { lat: maxQ.lat, lon: maxQ.lon, alt: maxQ.alt, ts: maxQ.ts, predicted: false };
+  }
+  t.ascent = thin(t.ascent, 300);
+  t.descent = thin(t.descent, 300);
+  trail = t;
+}
+
+function strokePath(list, color, dash, az, el) {
+  if (!list || list.length < 2) return;
+  trailCtx.beginPath();
+  trailCtx.strokeStyle = color;
+  trailCtx.lineWidth = 3;
+  trailCtx.setLineDash(dash);
+  let started = false;
+  for (const q of list) {
+    const pr = projAim(q.lat, q.lon, q.alt, az, el);
+    if (!pr) { started = false; continue; }
+    if (!started) { trailCtx.moveTo(pr.x, pr.y); started = true; }
+    else trailCtx.lineTo(pr.x, pr.y);
+  }
+  trailCtx.stroke();
+  trailCtx.setLineDash([]);
+}
+function drawMark(pt, color, title, sub, az, el, big) {
+  const pr = projAim(pt.lat, pt.lon, pt.alt, az, el);
+  if (!pr || !onScreenPt(pr)) return false;
+  const r = big ? 12 : 8;
+  trailCtx.beginPath();
+  trailCtx.arc(pr.x, pr.y, r, 0, Math.PI * 2);
+  trailCtx.fillStyle = color + "55";
+  trailCtx.fill();
+  trailCtx.lineWidth = 2.5;
+  trailCtx.strokeStyle = color;
+  trailCtx.stroke();
+  trailCtx.font = "bold 13px system-ui, sans-serif";
+  trailCtx.lineWidth = 3;
+  trailCtx.strokeStyle = "#000";
+  trailCtx.fillStyle = color;
+  trailCtx.strokeText(title, pr.x + r + 6, pr.y - 2);
+  trailCtx.fillText(title, pr.x + r + 6, pr.y - 2);
+  trailCtx.font = "12px system-ui, sans-serif";
+  trailCtx.strokeText(sub, pr.x + r + 6, pr.y + 13);
+  trailCtx.fillStyle = "#fff";
+  trailCtx.fillText(sub, pr.x + r + 6, pr.y + 13);
+  return true;
+}
+function drawTrail(az, el) {
+  const W = window.innerWidth, H = window.innerHeight;
+  trailCtx.clearRect(0, 0, W, H);
+  $("offHint").textContent = "";
+  if (!trail || az == null) return;
+  strokePath(trail.past, COL_PAST, [], az, el);
+  strokePath(trail.ascent, COL_ASC, [10, 7], az, el);
+  strokePath(trail.descent, COL_DESC, [10, 7], az, el);
+  if (trail.landing) drawMark(trail.landing, COL_DESC, "ATTERRAGGIO", "", az, el, false);
+  if (trail.burst) {
+    const b = trail.burst;
+    const title = b.predicted ? "SCOPPIO PREVISTO" : "SCOPPIO (avvenuto)";
+    const sub = (b.alt / 1000).toFixed(1) + " km · " + clockAt(b.ts);
+    const shown = drawMark(b, COL_BURST, title, sub, az, el, true);
+    if (!shown) {
+      const g = aimTo(b.lat, b.lon, b.alt);
+      const dAz = angDiff(g.az, az);
+      $("offHint").textContent = "Scoppio " + (b.predicted ? "previsto" : "avvenuto") + ": " +
+        (dAz >= 0 ? "a destra " : "a sinistra ") + Math.abs(dAz).toFixed(0) + "°";
+    }
+  }
+}
+
 // ===== Info pallone =====
 function balloonPhase(p) {
   const sun = sunAzEl(Date.now());
@@ -550,38 +704,54 @@ function descentMinutes(alt, vz) {
 function clockAt(ms) { return new Date(ms).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" }); }
 
 function updateInfo() {
+  buildTrail();
   const p = currentPoint();
   if (!p) { $("balloonInfo").textContent = "Nessun pallone selezionato."; $("infoTable").innerHTML = ""; $("predStatus").textContent = ""; return; }
   const g = aimTo(p.lat, p.lon, p.alt);
   const apparentArcsec = (2 / g.slant) * 180 / Math.PI * 3600;
   const motion = p.vz > 0.1 ? "in salita" : p.vz < -0.1 ? "in discesa" : "stabile";
   const ageMin = (Date.now() - p.ts) / 60000;
-  const stale = ageMin > 10 && $("source").value === "live";
+  const live = $("source").value === "live";
+  const stale = ageMin > 10 && live;
+  const pred = live ? predCache[chosen] : null;
 
-  const pred = $("source").value === "live" ? predCache[chosen] : null;
-  let timeRow;
-  if (p.vz > 0.1 && p.alt < BURST_ALT) {
+  // Scoppio
+  let burstRow;
+  const b = trail && trail.burst;
+  if (b && b.predicted) {
+    burstRow = ["Scoppio previsto (SondeHub)", clockAt(b.ts) + " a quota " + (b.alt / 1000).toFixed(1) + " km"];
+  } else if (b) {
+    burstRow = ["Scoppio", "avvenuto alle " + clockAt(b.ts) + ", quota max " + (b.alt / 1000).toFixed(1) + " km (dato reale)"];
+  } else if (p.vz > 0.1 && p.alt < BURST_ALT) {
     const mins = (BURST_ALT - p.alt) / p.vz / 60;
-    timeRow = ["Scoppio stimato", clockAt(p.ts + mins * 60000) + " (scoppio a " + BURST_ALT / 1000 + " km)"];
-  } else if (pred && pred.landing) {
-    const L = pred.landing;
+    burstRow = ["Scoppio stimato (modello)", clockAt(p.ts + mins * 60000) + " a " + BURST_ALT / 1000 + " km (stima, senza previsione)"];
+  } else {
+    burstRow = ["Scoppio", "non previsto"];
+  }
+
+  // Atterraggio
+  let landRow;
+  if (pred && pred.pts && pred.pts.length) {
+    const L = pred.pts[pred.pts.length - 1];
     const dk = (aimTo(L.lat, L.lon, 0).slant / 1000).toFixed(1);
-    timeRow = ["Atterraggio previsto (SondeHub)", clockAt(L.ts) + " - a " + dk + " km da te"];
+    landRow = ["Atterraggio previsto (SondeHub)", clockAt(L.ts) + " - a " + dk + " km da te"];
   } else {
     const vzS = smoothedVz(chosen, p.ts);
     if (vzS < -0.5) {
       const mins = descentMinutes(p.alt, vzS);
-      timeRow = ["Atterraggio stimato (locale)", clockAt(p.ts + mins * 60000) + " (modello aria)"];
+      landRow = ["Atterraggio stimato (locale)", clockAt(p.ts + mins * 60000) + " (modello aria)"];
     } else {
-      timeRow = ["Tempo stimato", "non stimabile"];
+      landRow = ["Atterraggio", "non stimabile"];
     }
   }
+
   let predLine = "";
-  if (pred) {
-    predLine = pred.landing ? "Previsione SondeHub aggiornata alle " + clockAt(pred.t)
-      : "Previsione SondeHub non disponibile (" + (pred.err || "nessun dato") + "): mostro la stima locale.";
-  } else if ($("source").value === "live") {
+  if (live && (!pred || (pred.pts === null && pred.err === "in corso"))) {
     predLine = "Previsione SondeHub: in caricamento...";
+  } else if (pred && pred.pts && pred.pts.length) {
+    predLine = "Previsione SondeHub aggiornata alle " + clockAt(pred.t);
+  } else if (pred) {
+    predLine = "Previsione SondeHub non disponibile (" + (pred.err || "nessun dato") + "): mostro la stima locale.";
   }
   $("predStatus").textContent = predLine;
 
@@ -592,9 +762,9 @@ function updateInfo() {
     ["Quota", (p.alt / 1000).toFixed(2) + " km"],
     ["Velocità verticale", (p.vz >= 0 ? "+" : "") + p.vz.toFixed(1) + " m/s (" + motion + ")"],
     ["Direzione di movimento", (p.hd != null ? p.hd.toFixed(0) + "°" : "--") + " (orizzontale " + (p.vh * 3.6).toFixed(1) + " km/h)"],
-    timeRow,
+    burstRow,
+    landRow,
     ["Dimensione apparente", apparentArcsec.toFixed(1) + " arcsec"],
-    ["Magnitudine", "non calcolata"],
     ["Fase del pallone (dal Sole)", balloonPhase(p) + "% illuminata"],
     ["Distanza", (g.slant / 1000).toFixed(1) + " km"],
   ].map(([k, v]) => `<tr><td class="dim">${k}</td><td>${v}</td></tr>`).join("");
@@ -634,7 +804,6 @@ function soundFor(err) {
     if (!pointing || lastBeepErr == null) { beepTimer = null; return; }
     const e = lastBeepErr;
     const centered = e < CENTER_DEG;
-    // Al centro: tono più alto e bip molto ravvicinati. Lontano: bip radi e più bassi.
     bip(centered ? 1100 : 700, 0.06, 0.1);
     beepTimer = setTimeout(cycle, centered ? 120 : Math.max(150, Math.min(1200, e * 20)));
   };
@@ -663,6 +832,10 @@ function loop() {
   }
   const inAR = $("ar").style.display === "block";
   const az = camAz(), el = camEl();
+  const live = $("source").value === "live";
+
+  // In replay la posizione cambia di continuo: ricostruisco la traccia ogni mezzo secondo
+  if (!live && chosen && performance.now() - lastTrailBuild > 500) buildTrail();
 
   if (inAR && az != null) {
     const s = astroNow.sun, m = astroNow.moon;
@@ -671,8 +844,10 @@ function loop() {
     if (m.el >= 0) placeAstro($("moonMark"), angDiff(m.az, az), m.el - el);
     $("calSunBtn").style.display = s.el >= 5 ? "block" : "none";
     $("calMoonBtn").style.display = m.el >= 5 ? "block" : "none";
+    drawTrail(az, el);
   } else {
     $("calSunBtn").style.display = "none"; $("calMoonBtn").style.display = "none";
+    trailCtx.clearRect(0, 0, window.innerWidth, window.innerHeight);
   }
 
   const p = currentPoint();
@@ -709,27 +884,26 @@ function loop() {
   } else { m.style.display = "none"; markerX = null; }
 
   // Freccia: la punta tocca il cerchio del pallone e indica la direzione da cui arriva.
-  // Se il pallone è fuori schermo, la freccia viene messa sul bordo nella sua direzione.
   const arrow = $("arrowWrap");
   if (centered || !inAR) {
     arrow.style.display = "none";
   } else {
     let px = mk.x, py = mk.y;
     let off = 0;
-    if (mkOn) off = 13 + 6;                              // raggio del cerchio + spazio
+    if (mkOn) off = 13 + 6;
     else {
       px = Math.min(W - 40, Math.max(40, px));
       py = Math.min(H - 40, Math.max(40, py));
     }
-    let ux = px - W / 2, uy = py - H / 2;                // direzione dal centro verso il pallone
+    let ux = px - W / 2, uy = py - H / 2;
     const len = Math.hypot(ux, uy);
     if (len < 10) {
       arrow.style.display = "none";
     } else {
       ux /= len; uy /= len;
-      const tipX = px - ux * off, tipY = py - uy * off;  // punta: vicino al cerchio
-      const cx = tipX - ux * 20, cy = tipY - uy * 20;    // centro della freccia (lunga 40 px)
-      const theta = deg(Math.atan2(ux, -uy));            // rotazione: punta verso l'alto a riposo
+      const tipX = px - ux * off, tipY = py - uy * off;
+      const cx = tipX - ux * 20, cy = tipY - uy * 20;
+      const theta = deg(Math.atan2(ux, -uy));
       arrow.style.display = "block";
       arrow.style.left = (cx - 8) + "px";
       arrow.style.top = (cy - 20) + "px";
@@ -753,6 +927,7 @@ async function openAR() {
     const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
     $("video").srcObject = stream;
     await $("video").play();
+    sizeTrail();
     $("ar").style.display = "block";
     setPointing(true);
     ensureAudio();
@@ -766,6 +941,7 @@ function closeAR() {
   if (s) s.getTracks().forEach(t => t.stop());
   $("video").srcObject = null;
   $("ar").style.display = "none";
+  trailCtx.clearRect(0, 0, window.innerWidth, window.innerHeight);
   setPointing(false);
   soundFor(null);
 }
