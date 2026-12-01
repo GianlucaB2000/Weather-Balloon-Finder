@@ -196,7 +196,7 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
       </select>
     </div>
   </div>
-  <div id="legend" style="display:none">Pallone scelto: verde a terra, viola in alto · Salita prevista: blu tratteggiato · Discesa prevista: arancio tratteggiato · Rosa: scoppio · Verde chiaro: decollo · Giallo: previsione da vento misurato in salita + discesa · Linee colorate: altri palloni, ultime 3 ore (un colore per pallone) · Linea chiara tratteggiata: orizzonte</div>
+  <div id="legend" style="display:none">Pallone scelto: verde a terra, viola in alto · Salita prevista: blu tratteggiato · Discesa prevista: arancio tratteggiato · Rosa: scoppio · Verde chiaro: primo punto ricevuto sotto 500 m · Giallo: previsione da vento misurato in salita + discesa · Linee colorate: altri palloni, ultime 3 ore (un colore per pallone) · Linea chiara tratteggiata: orizzonte</div>
   <div id="arList" style="display:none"></div>
   <div id="arBottom">
     <button id="pointBtn">Suono: ON</button>
@@ -1067,7 +1067,7 @@ function renderList() {
     (now - d.ts > FRESH_MS ? old : fresh).push({ s, g, d });
   }
   fresh.sort((a, b) => a.g.slant - b.g.slant);
-  old.sort((a, b) => b.d.ts - a.d.ts);
+  old.sort((a, b) => a.g.slant - b.g.slant); // v30: vecchi ordinati per distanza
   $("list").innerHTML = fresh.length
     ? fresh.map(({ s, g, d }) => rowHtml(s, g, d)).join("")
     : '<tr><td colspan="5" class="dim">Nessun pallone entro ' + (maxKm > 0 ? maxKm + ' km' : 'il raggio scelto') + ' nelle ultime 3 ore.</td></tr>';
@@ -1144,7 +1144,7 @@ function updateMap() {
   const launch = tr.find(q => q.alt < LOW_ALT);
   if (launch) {
     L.circleMarker([launch.lat, launch.lon], { radius: 7, color: "#7CFC00", fillColor: "#7CFC00", fillOpacity: 1 })
-      .bindTooltip("Decollo").addTo(mapLayer);
+      .bindTooltip("Primo punto ricevuto sotto 500 m").addTo(mapLayer); // v30: non è il decollo
     bounds.push([launch.lat, launch.lon]);
   }
   if (cur) {
