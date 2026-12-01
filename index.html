@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Puntamento pallone v10</title>
+<title>Puntamento pallone v11</title>
 <style>
 :root{color-scheme:dark;--bg:#0b1020;--fg:#e8edf7;--dim:#8a94a8;--ok:#3ddc84;--warn:#ffb020;--bad:#ff5a5a;--card:#121a30;--line:#22304f}
 *{box-sizing:border-box}
@@ -26,9 +26,8 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
 #ar{position:fixed;inset:0;display:none;background:#000;z-index:10}
 #ar video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 #marker{position:absolute;width:26px;height:26px;margin:-13px 0 0 -13px;border:2px solid var(--ok);border-radius:50%;pointer-events:none;display:none}
-#arrowWrap{position:absolute;left:50%;top:50%;width:0;height:0;pointer-events:none;display:none}
-#arrowInner{position:absolute;left:-7px;top:-78px;width:14px;height:34px}
-#arrowInner svg{width:100%;height:100%;display:block}
+#arrowWrap{position:absolute;width:16px;height:40px;pointer-events:none;display:none}
+#arrowWrap svg{width:100%;height:100%;display:block}
 #centered{position:absolute;left:0;right:0;top:38%;text-align:center;margin-top:-20px;font-size:26px;font-weight:700;color:var(--ok);text-shadow:0 0 8px #000;display:none;pointer-events:none}
 #crosshair{position:absolute;left:50%;top:50%;width:28px;height:28px;margin:-14px 0 0 -14px;border:1.5px solid rgba(255,255,255,.8);border-radius:50%;pointer-events:none}
 #crosshair .dot{position:absolute;left:50%;top:50%;width:3px;height:3px;margin:-1.5px 0 0 -1.5px;background:#fff;border-radius:50%}
@@ -53,8 +52,8 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
 </head>
 <body>
 
-<h1>Puntamento pallone v10</h1>
-<div class="dim" id="status">v10 - Avvio in corso.</div>
+<h1>Puntamento pallone v11</h1>
+<div class="dim" id="status">v11 - Avvio in corso.</div>
 
 <div class="card">
   <div class="row"><button id="startBtn" class="big" style="display:none">Attiva sensori</button></div>
@@ -132,9 +131,9 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
   <div id="distLabel"></div>
   <div id="sunMark" class="astro" data-label="SOLE"></div>
   <div id="moonMark" class="astro" data-label="LUNA"></div>
-  <div id="arrowWrap"><div id="arrowInner">
-    <svg viewBox="0 0 14 34"><polygon points="7,0 14,12 9,12 9,34 5,34 5,12 0,12" fill="#ffb020" stroke="#000" stroke-width="0.8"/></svg>
-  </div></div>
+  <div id="arrowWrap">
+    <svg viewBox="0 0 16 40"><polygon points="8,0 16,14 11,14 11,40 5,40 5,14 0,14" fill="#ffb020" stroke="#000" stroke-width="0.8"/></svg>
+  </div>
   <div id="centered">CENTRATO</div>
   <button id="arClose">Chiudi</button>
   <button id="calSunBtn">Calibra su Sole</button>
@@ -156,6 +155,7 @@ window.onerror = (msg, src, line) => alert("Errore: " + msg + " (riga " + line +
 document.addEventListener("DOMContentLoaded", () => {
 
 // ===== Impostazioni =====
+// Posizione iniziale: Casarano. Viene sostituita dalla posizione GPS del telefono, se disponibile.
 const OBS = { lat: 40.0146, lon: 18.1700, h: 50 };
 const SH = "https://api.v2.sondehub.org/sondes/telemetry";
 const SH_PRED = "https://api.v2.sondehub.org/predictions";
@@ -164,7 +164,7 @@ const PRED_MS = 5 * 60 * 1000;
 const R = 6371000;
 const BURST_ALT = 32000;
 const SCALE_H = 8500;
-const HFOV = 65;                    // campo visivo orizzontale approssimato (gradi)
+const HFOV = 65;
 const DEADZONE = 0.3;
 const CENTER_DEG = 3;
 const FRESH_MS = 3 * 3600 * 1000;
@@ -195,6 +195,19 @@ function showCal() {
   $("arWarn").style.display = calCount ? "none" : "block";
 }
 showCal();
+
+// ===== Posizione GPS =====
+function initLocation() {
+  if (!navigator.geolocation) { $("status").textContent = "v11 - GPS non disponibile, uso Casarano."; return; }
+  navigator.geolocation.getCurrentPosition(pos => {
+    OBS.lat = pos.coords.latitude;
+    OBS.lon = pos.coords.longitude;
+    $("status").textContent = `v11 - Posizione GPS: ${OBS.lat.toFixed(4)}, ${OBS.lon.toFixed(4)}`;
+    refresh();
+  }, () => {
+    $("status").textContent = "v11 - Posizione non concessa, uso Casarano.";
+  }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 600000 });
+}
 
 // ===== Orientamento =====
 function feedDir(az, el) {
@@ -249,8 +262,7 @@ function aimTo(lat, lon, alt) {
   return { az, el, slant };
 }
 
-// Proiezione isotropa: stessa scala in orizzontale e verticale, così cerchio e freccia coincidono.
-// Gli angoli sono limitati a ±80° per evitare valori infiniti.
+// Proiezione isotropa: stessa scala in orizzontale e verticale
 function projXY(dAz, dEl) {
   const W = window.innerWidth, H = window.innerHeight;
   const f = (W / 2) / Math.tan(rad(HFOV / 2));
@@ -267,7 +279,6 @@ function ensureAudio() {
   if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
   if (audioCtx.state === "suspended") audioCtx.resume();
 }
-// Il browser sospende l'audio: basta un tocco qualsiasi per riattivarlo
 document.addEventListener("pointerdown", ensureAudio, true);
 function audioReady() { return audioCtx && audioCtx.state === "running"; }
 function bip(freq, dur, vol) {
@@ -308,7 +319,7 @@ async function startSensors() {
   }
   window.addEventListener("deviceorientationabsolute", e => { absoluteSeen = true; if (!quatActive) onOrientation(e); }, true);
   window.addEventListener("deviceorientation", e => { if (!absoluteSeen && !quatActive) onOrientation(e); }, true);
-  $("status").textContent = "v10 - Sensori attivi: sensore " + sensorName + ".";
+  $("status").textContent = "v11 - Sensori attivi: sensore " + sensorName + ".";
   return true;
 }
 document.addEventListener("pointerdown", async function firstTouch() {
@@ -349,7 +360,7 @@ async function refresh() {
       sondes[serial] = pts[pts.length - 1];
     }
     renderList();
-    $("status").textContent = `v10 - Aggiornato alle ${new Date().toLocaleTimeString("it-IT")} - palloni: ${Object.keys(sondes).length}`;
+    $("status").textContent = `v11 - Aggiornato alle ${new Date().toLocaleTimeString("it-IT")} - palloni: ${Object.keys(sondes).length}`;
     if (chosen && $("source").value === "live") refreshPrediction(chosen);
   } catch (err) {
     $("status").textContent = "Errore dati: " + err.message;
@@ -607,7 +618,7 @@ $("calSunBtn").onclick = () => calibrateOn("Sole");
 $("calMoonBtn").onclick = () => calibrateOn("Luna");
 $("calReset").onclick = () => { sinSum = cosSum = calCount = 0; saveCal(); showCal(); };
 
-// ===== Suono: bip più veloci avvicinandosi, silenzio al centro =====
+// ===== Suono: bip sempre più veloci avvicinandosi, anche al centro =====
 function soundFor(err) {
   if (!pointing || err == null) {
     if (beepTimer) { clearTimeout(beepTimer); beepTimer = null; }
@@ -622,9 +633,10 @@ function soundFor(err) {
   const cycle = () => {
     if (!pointing || lastBeepErr == null) { beepTimer = null; return; }
     const e = lastBeepErr;
-    if (e < CENTER_DEG) { beepTimer = setTimeout(cycle, 200); return; }
-    bip(700, 0.07, 0.1);
-    beepTimer = setTimeout(cycle, Math.max(120, Math.min(1200, e * 20)));
+    const centered = e < CENTER_DEG;
+    // Al centro: tono più alto e bip molto ravvicinati. Lontano: bip radi e più bassi.
+    bip(centered ? 1100 : 700, 0.06, 0.1);
+    beepTimer = setTimeout(cycle, centered ? 120 : Math.max(150, Math.min(1200, e * 20)));
   };
   cycle();
 }
@@ -672,6 +684,7 @@ function loop() {
   lastBeepErr = err;
   const centered = err < CENTER_DEG;
   const perf = performance.now();
+  const W = window.innerWidth, H = window.innerHeight;
 
   if (perf - lastDisplay > 250) {
     lastDisplay = perf;
@@ -682,31 +695,48 @@ function loop() {
     $("distLabel").textContent = err.toFixed(1) + "°";
   }
 
-  // Freccia: stessa proiezione del cerchio, quindi punta esattamente dove sta il cerchio
-  const arrow = $("arrowWrap");
-  if (centered) {
-    arrow.style.display = "none";
-  } else {
-    const W = window.innerWidth, H = window.innerHeight;
-    const pt = projXY(dAz, dEl);
-    const theta = deg(Math.atan2(pt.x - W / 2, -(pt.y - H / 2)));
-    arrow.style.display = "block";
-    arrow.style.transform = `rotate(${theta}deg)`;
-  }
-  $("centered").style.display = centered ? "block" : "none";
-
-  // Cerchio del pallone
+  // Cerchio del pallone (posizione reale sullo schermo, oppure sul bordo se fuori)
+  const mk = projXY(dAz, dEl);
+  const mkOn = onScreenPt(mk);
   const m = $("marker");
-  const pt = projXY(dAz, dEl);
-  if (inAR && onScreenPt(pt)) {
-    const W = window.innerWidth;
-    if (markerX == null || Math.hypot(pt.x - markerX, pt.y - markerY) > DEADZONE * (W / HFOV)) {
-      markerX = pt.x; markerY = pt.y;
+  if (inAR && mkOn) {
+    if (markerX == null || Math.hypot(mk.x - markerX, mk.y - markerY) > DEADZONE * (W / HFOV)) {
+      markerX = mk.x; markerY = mk.y;
     }
     m.style.display = "block";
     m.style.left = markerX + "px"; m.style.top = markerY + "px";
     m.style.borderColor = centered ? "#3ddc84" : err < 10 ? "#ffb020" : "#ff5a5a";
   } else { m.style.display = "none"; markerX = null; }
+
+  // Freccia: la punta tocca il cerchio del pallone e indica la direzione da cui arriva.
+  // Se il pallone è fuori schermo, la freccia viene messa sul bordo nella sua direzione.
+  const arrow = $("arrowWrap");
+  if (centered || !inAR) {
+    arrow.style.display = "none";
+  } else {
+    let px = mk.x, py = mk.y;
+    let off = 0;
+    if (mkOn) off = 13 + 6;                              // raggio del cerchio + spazio
+    else {
+      px = Math.min(W - 40, Math.max(40, px));
+      py = Math.min(H - 40, Math.max(40, py));
+    }
+    let ux = px - W / 2, uy = py - H / 2;                // direzione dal centro verso il pallone
+    const len = Math.hypot(ux, uy);
+    if (len < 10) {
+      arrow.style.display = "none";
+    } else {
+      ux /= len; uy /= len;
+      const tipX = px - ux * off, tipY = py - uy * off;  // punta: vicino al cerchio
+      const cx = tipX - ux * 20, cy = tipY - uy * 20;    // centro della freccia (lunga 40 px)
+      const theta = deg(Math.atan2(ux, -uy));            // rotazione: punta verso l'alto a riposo
+      arrow.style.display = "block";
+      arrow.style.left = (cx - 8) + "px";
+      arrow.style.top = (cy - 20) + "px";
+      arrow.style.transform = `rotate(${theta}deg)`;
+    }
+  }
+  $("centered").style.display = centered ? "block" : "none";
 
   soundFor(err);
 }
@@ -751,6 +781,7 @@ $("arClose").onclick = closeAR;
 
 // ===== Avvio =====
 $("arBtn").disabled = false;
+initLocation();
 refresh();
 setInterval(refresh, REFRESH_MS);
 requestAnimationFrame(loop);
