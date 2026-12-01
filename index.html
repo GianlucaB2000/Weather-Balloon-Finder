@@ -48,13 +48,13 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
 #calSunBtn,#calMoonBtn{position:absolute;left:8px;background:rgba(18,26,48,.9);display:none}
 #calSunBtn{bottom:calc(env(safe-area-inset-bottom,0px) + 200px)}
 #calMoonBtn{bottom:calc(env(safe-area-inset-bottom,0px) + 248px)}
-#arTop{position:absolute;top:calc(env(safe-area-inset-top,0px) + 8px);left:8px;right:110px;background:rgba(0,0,0,.55);color:#fff;padding:6px 10px;border-radius:10px;font-size:14px;line-height:1.5}
-#arTop b{font-size:17px}
+#arTop{position:absolute;top:calc(env(safe-area-inset-top,0px) + 8px);left:8px;right:110px;background:rgba(0,0,0,.45);color:#fff;padding:3px 6px;border-radius:8px;font-size:11px;line-height:1.3}
+#arTop b{font-size:13px}
 #offHint{font-size:13px;color:#ff9be8;font-weight:700;min-height:16px}
-#arWarn{position:absolute;top:calc(env(safe-area-inset-top,0px) + 92px);left:8px;right:8px;background:rgba(58,42,16,.85);border:1px solid var(--warn);color:#ffd27a;border-radius:10px;padding:6px 10px;font-size:13px}
-#arTime{position:absolute;left:8px;right:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 74px);background:rgba(0,0,0,.6);color:#fff;padding:8px 10px;border-radius:10px}
-#arTime .row{margin:4px 0}
-#arTime button,#arTime select{padding:6px 10px;font-size:14px}
+#arWarn{position:absolute;top:calc(env(safe-area-inset-top,0px) + 62px);left:8px;right:8px;background:rgba(58,42,16,.8);border:1px solid var(--warn);color:#ffd27a;border-radius:8px;padding:3px 6px;font-size:11px}
+#arTime{position:absolute;left:8px;right:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 64px);background:rgba(0,0,0,.45);color:#fff;padding:4px 6px;border-radius:8px;font-size:11px}
+#arTime .row{margin:2px 0}
+#arTime button,#arTime select{padding:3px 6px;font-size:11px}
 #timeSlider{width:100%}
 #legend{position:absolute;left:8px;right:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 170px);background:rgba(0,0,0,.7);color:#ddd;font-size:12px;padding:6px 10px;border-radius:10px;line-height:1.6}
 #arBottom{position:absolute;left:8px;right:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 12px);display:flex;gap:8px}
@@ -182,6 +182,7 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
   </div>
   <div id="arWarn" style="display:none">Bussola non calibrata: direzione incerta</div>
   <div id="arTime">
+    <div class="row"><button id="launchBtn">Segna decollo qui</button></div>
     <div class="row" style="justify-content:space-between">
       <b id="timeLabel">adesso</b>
       <button id="nowBtn">Adesso</button>
@@ -1600,7 +1601,18 @@ function drawTrail(az, el) {
   strokeBanded(trail.past, az, el);
   strokePath(trail.ascent, COL_ASC, [10, 7], az, el);
   strokePath(trail.descent, COL_DESC, [10, 7], az, el);
-  // v32: marcatore nell'AR rimosso
+  // v33: decollo segnato dall'utente (posizione del telefono), salvato per seriale
+function manualLaunch() {
+  if (!chosen) return null;
+  try { return JSON.parse(localStorage.getItem("launch_v33_" + chosen)); } catch (e) { return null; }
+}
+$("launchBtn").onclick = () => {
+  if (!chosen || !Number.isFinite(OBS.lat)) { $("arHint").textContent = "Serve un pallone scelto e il GPS"; return; }
+  localStorage.setItem("launch_v33_" + chosen, JSON.stringify({ lat: OBS.lat, lon: OBS.lon }));
+  $("arHint").textContent = "Decollo segnato";
+};
+  const decollo = manualLaunch(); // v33: solo il decollo segnato dall'utente
+  if (decollo) drawMark({ lat: decollo.lat, lon: decollo.lon, alt: 0 }, COL_LAUNCH, "DECOLLO", "segnato", az, el, false);
   if (trail.landing) drawMark(trail.landing, COL_DESC, "ATTERRAGGIO", "previsto (Tawhiri)", az, el, false);
   const lc = landCache[chosen];
   if (lc && lc.res && trail.isNow) drawMark(lc.res, COL_LAND_CORR, "ATTERRAGGIO (profilo)", "", az, el, false);
