@@ -51,7 +51,7 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
 #arTop{position:absolute;top:calc(env(safe-area-inset-top,0px) + 6px);left:6px;right:96px;background:rgba(0,0,0,.4);color:#fff;padding:2px 5px;border-radius:6px;font-size:9px;line-height:1.25}
 #arTop b{font-size:10px}
 #offHint{font-size:13px;color:#ff9be8;font-weight:700;min-height:16px}
-#arWarn{position:absolute;top:calc(env(safe-area-inset-top,0px) + 52px);left:6px;right:96px;background:rgba(58,42,16,.7);border:1px solid var(--warn);color:#ffd27a;border-radius:6px;padding:1px 5px;font-size:9px;line-height:1.25}
+#arWarn{position:absolute;bottom:calc(env(safe-area-inset-bottom,0px) + 4px);left:6px;right:6px;background:rgba(58,42,16,.35);border:none;color:#ffd27a;border-radius:6px;padding:0 4px;font-size:8px;line-height:1.2;opacity:.6;pointer-events:none}
 #arTime{position:absolute;left:6px;right:6px;bottom:calc(env(safe-area-inset-bottom,0px) + 62px);background:rgba(0,0,0,.4);color:#fff;padding:2px 5px;border-radius:6px;font-size:9px}
 #arTime .row{margin:2px 0}
 #arTime button,#arTime select{padding:2px 5px;font-size:9px}
@@ -81,12 +81,13 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
     <span class="dim">Se non senti nulla, alza il volume multimediale.</span>
   </div>
   <div class="row">
+    <details class="dim" style="margin-top:6px"><summary>Sorgente dati</summary>
     <label class="dim">Sorgente:
       <select id="source">
         <option value="live">Live (SondeHub)</option>
         <option value="replay">Replay (volo registrato)</option>
       </select>
-    </label>
+    </label></details>
     <button id="pauseBtn" style="display:none">Pausa</button>
   </div>
   <div class="row" id="replayRow" style="display:none">
@@ -100,6 +101,7 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
   <div id="balloonInfo" class="dim">Nessun pallone selezionato.</div>
   <table style="margin-top:8px"><tbody id="infoTable"></tbody></table>
   <div class="dim" id="predStatus" style="margin-top:6px"></div>
+  <label class="dim" style="display:block;margin-top:6px"><input type="checkbox" id="showNext"> Mostra previsione del prossimo lancio (mappa e AR)</label>
   <div id="map"></div>
   <div class="row">
     <button id="searchStartBtn" disabled>Avvia ricerca a piedi</button>
@@ -1255,7 +1257,7 @@ function updateMapNextLaunch() {
   if (!mapObj || !mapLayer) return;
   mapLayer.clearLayers();
   const nl = nextLaunchCache;
-  if (!nl || !nl.pts || !nl.pts.length) return;
+  if (!$("showNext").checked || !nl || !nl.pts || !nl.pts.length) return;
   const line = L.polyline(nl.pts.map(p => [p.lat, p.lon]), { color: COL_NEXT, dashArray: "6 8", weight: 3 }).addTo(mapLayer);
   const start = nl.pts[0];
   L.circleMarker([start.lat, start.lon], { radius: 6, color: COL_NEXT, fillOpacity: .6 }).bindTooltip(nl.site).addTo(mapLayer);
@@ -1735,11 +1737,11 @@ function drawHorizon(az, el) {
 // Prossimo lancio previsto: tratteggio viola, distinto dai palloni già in volo
 function drawNextLaunch(az, el) {
   const nl = nextLaunchCache;
-  if (!nl || !nl.pts || !nl.pts.length) return;
+  if (!$("showNext").checked || !nl || !nl.pts || !nl.pts.length) return;
   strokePath(nl.pts, COL_NEXT, [4, 6], az, el);
   const tag = nl.fallback ? "orario indicativo" : "previsto";
-  if (nl.burst) drawMark(nl.burst, COL_NEXT, "SCOPPIO (prossimo lancio)", (nl.burst.alt / 1000).toFixed(1) + " km · " + clockAt(nl.burst.ts) + " " + tag, az, el, false);
-  if (nl.landing) drawMark(nl.landing, COL_NEXT, "ATTERRAGGIO (prossimo lancio)", clockAt(nl.landing.ts) + " " + tag, az, el, false);
+  if (nl.burst) drawMark(nl.burst, COL_NEXT, "SCOPPIO (prossimo lancio)", (nl.burst.alt / 1000).toFixed(1) + " km · " + utcLabel(nl.burst.ts) + " " + tag, az, el, false);
+  if (nl.landing) drawMark(nl.landing, COL_NEXT, "ATTERRAGGIO (prossimo lancio)", utcLabel(nl.landing.ts) + " " + tag, az, el, false);
 }
 
 function drawTrail(az, el) {
@@ -1798,12 +1800,13 @@ function balloonDiameter(alt) {
   const k = Math.log(BAL_D_TOP / BAL_D0) / BAL_Z_TOP;
   return BAL_D0 * Math.exp(k * Math.max(0, alt));
 }
+function utcLabel(ms) { return new Date(ms).toISOString().slice(11, 16) + " UTC"; }
 function clockAt(ms) { return new Date(ms).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" }); }
 
 function updateInfo() {
   buildTrail();
   const p = currentPoint();
-  if (!p) { $("balloonInfo").textContent = "Nessun pallone selezionato: mostro il prossimo lancio previsto."; $("infoTable").innerHTML = ""; $("predStatus").textContent = ""; updateMapNextLaunch(); return; }
+  if (!p) { $("balloonInfo").textContent = "Nessun pallone selezionato."; $("infoTable").innerHTML = ""; $("predStatus").textContent = ""; updateMapNextLaunch(); return; }
   const g = aimTo(p.lat, p.lon, p.alt);
   const vNow = vzNow(p);
   const aNow = altNow(p);
@@ -1854,7 +1857,7 @@ function updateInfo() {
   const nl = nextLaunchCache;
   const siteRow = site ? ["Sito di lancio più vicino", site.name + " · " + site.d.toFixed(0) + " km da te (database: " + sitesSource + ")"] : null;
   const nextRow = nl && nl.landing
-    ? ["Prossimo lancio (previsto)", nl.site + " · " + clockAt(nl.t) + (nl.fallback ? " (orario indicativo)" : "") + " · atterraggio previsto " + clockAt(nl.landing.ts) + " a " + (aimTo(nl.landing.lat, nl.landing.lon, 0).slant / 1000).toFixed(0) + " km da te"]
+    ? ["Prossimo lancio (previsto)", nl.site + " · " + utcLabel(nl.t) + (nl.fallback ? " (orario indicativo)" : "") + " · atterraggio previsto " + utcLabel(nl.landing.ts) + " a " + (aimTo(nl.landing.lat, nl.landing.lon, 0).slant / 1000).toFixed(0) + " km da te"]
     : nl && nl.err && nl.err !== "in corso" ? ["Prossimo lancio (previsto)", "non disponibile: " + nl.err] : null;
   const launchRow = launch
     ? ["Decollo (dai dati)", "alle " + clockAt(launch.ts) + " (" + launch.lat.toFixed(4) + ", " + launch.lon.toFixed(4) + ")"]
@@ -2211,6 +2214,7 @@ $("startBtn").onclick = startSensors;
 $("refreshBtn").onclick = refresh;
 $("radiusSel").onchange = () => { renderList(); refreshHistories(); };
 $("arBtn").onclick = openAR;
+$("showNext").onchange = () => { updateInfo(); updateMapNextLaunch(); };
 $("arClose").onclick = closeAR;
 
 // ===== Avvio =====
