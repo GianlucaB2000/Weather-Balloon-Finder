@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Puntamento pallone v25</title>
+<title>Puntamento pallone v26</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
@@ -71,8 +71,8 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
 </head>
 <body>
 
-<h1>Puntamento pallone v25</h1>
-<div class="dim" id="status">v25 - Avvio in corso.</div>
+<h1>Puntamento pallone v26</h1>
+<div class="dim" id="status">v26 - Avvio in corso.</div>
 
 <div class="card">
   <div class="row"><button id="startBtn" class="big" style="display:none">Attiva sensori</button></div>
@@ -105,13 +105,13 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
 </div>
 
 <div class="card">
-  <div class="row"><b>Palloni (ultime 3 ore, sopra l'orizzonte)</b> <button id="refreshBtn">Aggiorna</button></div>
+  <div class="row"><b>Palloni (ultime 3 ore, nel raggio)</b> <button id="refreshBtn">Aggiorna</button></div>
   <div class="row">
     <label class="dim">Raggio:
       <select id="radiusSel">
         <option value="300">300 km</option>
         <option value="600" selected>600 km</option>
-        <option value="0">tutti sopra l'orizzonte</option>
+        <option value="0">tutti</option>
       </select>
     </label>
   </div>
@@ -137,7 +137,7 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
 
 <div class="card">
   <button id="arBtn" class="big" disabled>Apri vista AR</button>
-  <div class="dim">Usa la fotocamera posteriore. Il suono parte da solo in AR. In AR vedi le tracce delle ultime 3 ore di tutti i palloni nel raggio, ciascuno con un colore suo. Salita prevista in blu tratteggiato, discesa prevista in arancio tratteggiato.</div>
+  <div class="dim">Usa la fotocamera posteriore. Il suono parte da solo in AR. In AR vedi le tracce delle ultime 3 ore dei palloni sopra l'orizzonte, ciascuno con un colore suo. Salita prevista in blu tratteggiato, discesa prevista in arancio tratteggiato.</div>
 </div>
 
 <div class="card">
@@ -286,14 +286,14 @@ showCal();
 
 // ===== Posizione GPS =====
 function initLocation() {
-  if (!navigator.geolocation) { $("status").textContent = "v25 - GPS non disponibile, uso Casarano."; return; }
+  if (!navigator.geolocation) { $("status").textContent = "v26 - GPS non disponibile, uso Casarano."; return; }
   navigator.geolocation.getCurrentPosition(pos => {
     OBS.lat = pos.coords.latitude;
     OBS.lon = pos.coords.longitude;
-    $("status").textContent = `v25 - Posizione GPS: ${OBS.lat.toFixed(4)}, ${OBS.lon.toFixed(4)}`;
+    $("status").textContent = `v26 - Posizione GPS: ${OBS.lat.toFixed(4)}, ${OBS.lon.toFixed(4)}`;
     refresh();
   }, () => {
-    $("status").textContent = "v25 - Posizione non concessa, uso Casarano.";
+    $("status").textContent = "v26 - Posizione non concessa, uso Casarano.";
   }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 600000 });
 }
 
@@ -413,7 +413,7 @@ async function startSensors() {
   }
   window.addEventListener("deviceorientationabsolute", e => { absoluteSeen = true; if (!quatActive) onOrientation(e); }, true);
   window.addEventListener("deviceorientation", e => { if (!absoluteSeen && !quatActive) onOrientation(e); }, true);
-  $("status").textContent = "v25 - Sensori attivi: sensore " + sensorName + ".";
+  $("status").textContent = "v26 - Sensori attivi: sensore " + sensorName + ".";
   return true;
 }
 document.addEventListener("pointerdown", async function firstTouch() {
@@ -493,7 +493,7 @@ async function refresh() {
     if (chosen) await fetchSerialTrack(chosen).catch(() => {});
     renderList();
     refreshHistories();
-    $("status").textContent = `v25 - Aggiornato alle ${new Date().toLocaleTimeString("it-IT")} - palloni: ${Object.keys(sondes).length}`;
+    $("status").textContent = `v26 - Aggiornato alle ${new Date().toLocaleTimeString("it-IT")} - palloni: ${Object.keys(sondes).length}`;
     if (chosen) {
       if ($("source").value === "live") refreshForecast(chosen);
       refreshLanding(chosen);
@@ -804,7 +804,8 @@ async function refreshLanding(serial) {
 
 // ===== Elenco palloni =====
 function rowHtml(s, g, d) {
-  return `<tr><td><a href="#" data-s="${s}" style="color:#8ab4ff">${s}</a></td>
+  const sotto = g.el <= 0 ? ' <span class="dim">(sotto l\'orizzonte)</span>' : "";
+  return `<tr><td><a href="#" data-s="${s}" style="color:#8ab4ff">${s}</a>${sotto}</td>
      <td>${g.az.toFixed(0)}°</td><td>${g.el.toFixed(1)}°</td>
      <td>${(g.slant / 1000).toFixed(1)} km</td>
      <td class="dim">${clockAt(d.ts)}</td></tr>`;
@@ -816,7 +817,6 @@ function renderList() {
   for (const s of Object.keys(sondes)) {
     const d = sondes[s];
     const g = aimTo(d.lat, d.lon, d.alt);
-    if (g.el <= 0) continue;
     if (maxKm > 0 && g.slant / 1000 > maxKm) continue;
     (now - d.ts > FRESH_MS ? old : fresh).push({ s, g, d });
   }
@@ -824,7 +824,7 @@ function renderList() {
   old.sort((a, b) => b.d.ts - a.d.ts);
   $("list").innerHTML = fresh.length
     ? fresh.map(({ s, g, d }) => rowHtml(s, g, d)).join("")
-    : '<tr><td colspan="5" class="dim">Nessun pallone entro ' + (maxKm > 0 ? maxKm + ' km' : 'il raggio scelto') + ' sopra l\'orizzonte nelle ultime 3 ore.</td></tr>';
+    : '<tr><td colspan="5" class="dim">Nessun pallone entro ' + (maxKm > 0 ? maxKm + ' km' : 'il raggio scelto') + ' nelle ultime 3 ore.</td></tr>';
   $("oldList").innerHTML = old.length
     ? old.map(({ s, g, d }) => rowHtml(s, g, d)).join("")
     : '<tr><td colspan="5" class="dim">Nessuno.</td></tr>';
@@ -1255,14 +1255,17 @@ function drawMark(pt, color, title, sub, az, el, big) {
   return true;
 }
 
-// ===== Tracce delle ultime 3 ore di tutti i palloni nel raggio, ognuna col suo colore =====
+// ===== Tracce delle ultime 3 ore dei palloni sopra l'orizzonte, ognuna col suo colore =====
 function drawOtherTracks(az, el) {
   for (const { s } of visibleBalloons()) {
     if (s === chosen) continue;
     const h = hist[s];
     const src = h && h.pts && h.pts.length > 1 ? h.pts : (tracks[s] || []);
     if (src.length < 2) continue;
-    const pts = thin(src, MAX_OTHER_PTS);
+    // Si disegnano solo i punti sopra l'orizzonte: quelli sotto sono nascosti dalla Terra
+    const visible = src.filter(q => aimTo(q.lat, q.lon, q.alt).el > 0);
+    if (visible.length < 2) continue;
+    const pts = thin(visible, MAX_OTHER_PTS);
     const color = serialColor(s);
     trailCtx.beginPath();
     trailCtx.strokeStyle = color;
@@ -1277,7 +1280,7 @@ function drawOtherTracks(az, el) {
     }
     trailCtx.stroke();
     // Piccolo punto sull'ultima posizione nota di questo pallone
-    const last = src[src.length - 1];
+    const last = visible[visible.length - 1];
     const pr = projAim(last.lat, last.lon, last.alt, az, el);
     if (pr && onScreenPt(pr)) {
       trailCtx.beginPath();
@@ -1648,7 +1651,7 @@ $("legendBtn").addEventListener("click", () => {
   l.style.display = l.style.display === "none" ? "block" : "none";
 });
 
-// ===== Palloni nel raggio, selezionabili dalla AR =====
+// ===== Palloni nel raggio sopra l'orizzonte, selezionabili dalla AR =====
 let arListOpen = false, lastArList = 0;
 const apDots = {};
 function visibleBalloons() {
@@ -1698,7 +1701,7 @@ function buildArList() {
   const list = visibleBalloons();
   box.innerHTML = list.length
     ? list.map(({ s, g }) => `<button class="arRow${s === chosen ? " sel" : ""}" data-s="${s}">${s} · ${(g.slant / 1000).toFixed(0)} km · az ${g.az.toFixed(0)}° · el ${g.el.toFixed(1)}°</button>`).join("")
-    : '<div class="dim">Nessun pallone nel raggio scelto.</div>';
+    : '<div class="dim">Nessun pallone sopra l\'orizzonte nel raggio scelto.</div>';
   box.querySelectorAll(".arRow").forEach(b => b.onclick = () => selectFromAR(b.dataset.s));
 }
 function selectFromAR(s) {
