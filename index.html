@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Puntamento pallone v12</title>
+<title>Puntamento pallone v13</title>
 <style>
 :root{color-scheme:dark;--bg:#0b1020;--fg:#e8edf7;--dim:#8a94a8;--ok:#3ddc84;--warn:#ffb020;--bad:#ff5a5a;--card:#121a30;--line:#22304f}
 *{box-sizing:border-box}
@@ -55,8 +55,8 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
 </head>
 <body>
 
-<h1>Puntamento pallone v12</h1>
-<div class="dim" id="status">v12 - Avvio in corso.</div>
+<h1>Puntamento pallone v13</h1>
+<div class="dim" id="status">v13 - Avvio in corso.</div>
 
 <div class="card">
   <div class="row"><button id="startBtn" class="big" style="display:none">Attiva sensori</button></div>
@@ -148,6 +148,10 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
       <div><div class="dim" style="color:#bbb">Scarto</div><div class="big-num" id="arDelta">--</div></div>
       <div><div class="dim" style="color:#bbb">Distanza</div><div class="big-num" id="arDist">--</div></div>
     </div>
+    <div class="row" style="justify-content:space-between">
+      <div><div class="dim" style="color:#bbb">Quota adesso</div><div class="big-num" id="arAlt" style="font-size:22px">--</div></div>
+      <div><div class="dim" style="color:#bbb">Movimento</div><div class="big-num" id="arVz" style="font-size:18px">--</div></div>
+    </div>
     <div class="dim" id="arHint" style="color:#ddd">--</div>
     <div id="offHint"></div>
     <div id="legend">Bianco: percorso fatto · Blu tratteggiato: salita prevista · Arancio tratteggiato: discesa prevista · Rosa: scoppio</div>
@@ -175,6 +179,7 @@ const DEADZONE = 0.3;
 const CENTER_DEG = 3;
 const FRESH_MS = 3 * 3600 * 1000;
 const COL_PAST = "#ffffff", COL_ASC = "#4da3ff", COL_DESC = "#ff8c1a", COL_BURST = "#ff4fd8";
+const MAX_PAST_PTS = 3000, MAX_PRED_PTS = 1000;
 
 // ===== Stato =====
 let fAzX = 0, fAzY = 0, fEl = null, fVel = 0;
@@ -183,7 +188,7 @@ let sondes = {}, tracks = {}, chosen = null;
 let pointing = false;
 let audioCtx = null, beepTimer = null, lastBeepErr = null;
 let replayStartWall = 0, replayStartTrack = 0, replayRunning = false, replayPaused = false, pausedAt = 0;
-let lastDisplay = 0, markerX = null, markerY = null;
+let lastDisplay = 0, lastAltDisplay = 0, markerX = null, markerY = null;
 let sensorsOn = false, quatActive = false, absoluteSeen = false;
 let astroNow = { sun: null, moon: null }, lastAstro = 0;
 let predCache = {};
@@ -192,6 +197,8 @@ let trail = null, lastTrailBuild = 0;
 const $ = id => document.getElementById(id);
 const trailCanvas = $("trail");
 const trailCtx = trailCanvas.getContext("2d");
+trailCtx.lineJoin = "round";
+trailCtx.lineCap = "round";
 function sizeTrail() { trailCanvas.width = window.innerWidth; trailCanvas.height = window.innerHeight; }
 sizeTrail();
 window.addEventListener("resize", sizeTrail);
@@ -212,14 +219,14 @@ showCal();
 
 // ===== Posizione GPS =====
 function initLocation() {
-  if (!navigator.geolocation) { $("status").textContent = "v12 - GPS non disponibile, uso Casarano."; return; }
+  if (!navigator.geolocation) { $("status").textContent = "v13 - GPS non disponibile, uso Casarano."; return; }
   navigator.geolocation.getCurrentPosition(pos => {
     OBS.lat = pos.coords.latitude;
     OBS.lon = pos.coords.longitude;
-    $("status").textContent = `v12 - Posizione GPS: ${OBS.lat.toFixed(4)}, ${OBS.lon.toFixed(4)}`;
+    $("status").textContent = `v13 - Posizione GPS: ${OBS.lat.toFixed(4)}, ${OBS.lon.toFixed(4)}`;
     refresh();
   }, () => {
-    $("status").textContent = "v12 - Posizione non concessa, uso Casarano.";
+    $("status").textContent = "v13 - Posizione non concessa, uso Casarano.";
   }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 600000 });
 }
 
@@ -276,7 +283,7 @@ function aimTo(lat, lon, alt) {
   return { az, el, slant };
 }
 
-// Proiezione isotropa: stessa scala in orizzontale e verticale
+// Proiezione isotropa per il cerchio del pallone
 function projXY(dAz, dEl) {
   const W = window.innerWidth, H = window.innerHeight;
   const f = (W / 2) / Math.tan(rad(HFOV / 2));
@@ -287,7 +294,7 @@ function onScreenPt(p) {
   const W = window.innerWidth, H = window.innerHeight;
   return p.x >= 0 && p.x <= W && p.y >= 0 && p.y <= H;
 }
-// Proiezione per le linee: senza tagli a 80°, ma senza punti dietro la visuale
+// Proiezione per le linee: nessun taglio a 80°, ma niente punti dietro la visuale
 function projAim(lat, lon, alt, az, el) {
   const g = aimTo(lat, lon, alt);
   const dAz = angDiff(g.az, az), dEl = g.el - el;
@@ -342,7 +349,7 @@ async function startSensors() {
   }
   window.addEventListener("deviceorientationabsolute", e => { absoluteSeen = true; if (!quatActive) onOrientation(e); }, true);
   window.addEventListener("deviceorientation", e => { if (!absoluteSeen && !quatActive) onOrientation(e); }, true);
-  $("status").textContent = "v12 - Sensori attivi: sensore " + sensorName + ".";
+  $("status").textContent = "v13 - Sensori attivi: sensore " + sensorName + ".";
   return true;
 }
 document.addEventListener("pointerdown", async function firstTouch() {
@@ -383,7 +390,7 @@ async function refresh() {
       sondes[serial] = pts[pts.length - 1];
     }
     renderList();
-    $("status").textContent = `v12 - Aggiornato alle ${new Date().toLocaleTimeString("it-IT")} - palloni: ${Object.keys(sondes).length}`;
+    $("status").textContent = `v13 - Aggiornato alle ${new Date().toLocaleTimeString("it-IT")} - palloni: ${Object.keys(sondes).length}`;
     if (chosen) {
       if ($("source").value === "live") refreshPrediction(chosen);
       buildTrail();
@@ -394,26 +401,34 @@ async function refresh() {
   }
 }
 
-// ===== Dati SondeHub: previsione (tutta la traiettoria) =====
-// Appiattisce tutte le fasi della previsione in un'unica lista di punti ordinati nel tempo.
-function predPointsFrom(j, serial) {
-  let obj = null;
-  if (Array.isArray(j)) obj = j[0];
-  else if (j && j[serial]) obj = j[serial];
-  else if (j && typeof j === "object") obj = Object.values(j)[0];
-  if (!obj) return [];
-  const stages = obj.prediction || obj.predictions || [];
-  const out = [];
-  for (const st of (Array.isArray(stages) ? stages : [])) {
-    const traj = Array.isArray(st) ? st : (st.trajectory || []);
-    for (const p of traj) {
-      const ts = Date.parse(p.datetime);
-      const lat = p.latitude, lon = p.longitude, alt = p.altitude ?? p.alt;
-      if (isNaN(ts) || typeof lat !== "number" || typeof lon !== "number" || typeof alt !== "number") continue;
-      out.push({ ts, lat, lon, alt });
-    }
+// ===== Dati SondeHub: previsione =====
+// Cerca ovunque nella risposta gli oggetti che hanno orario, latitudine, longitudine e quota,
+// così non dipende da come SondeHub annida i dati.
+function isPointRecord(o) {
+  if (!o || typeof o !== "object" || Array.isArray(o)) return false;
+  const dt = o.datetime ?? o.time ?? o.timestamp;
+  const lat = o.latitude ?? o.lat, lon = o.longitude ?? o.lon;
+  return dt != null && typeof lat === "number" && typeof lon === "number";
+}
+function collectPoints(node, out) {
+  if (Array.isArray(node)) { for (const x of node) collectPoints(x, out); }
+  else if (isPointRecord(node)) out.push(node);
+  else if (node && typeof node === "object") { for (const k of Object.keys(node)) collectPoints(node[k], out); }
+}
+function predPointsFrom(j) {
+  const raw = [];
+  collectPoints(j, raw);
+  const pts = [];
+  for (const p of raw) {
+    const dt = p.datetime ?? p.time ?? p.timestamp;
+    const ts = typeof dt === "number" ? (dt < 1e11 ? dt * 1000 : dt) : Date.parse(dt);
+    const alt = p.altitude ?? p.alt;
+    if (isNaN(ts) || typeof alt !== "number") continue;
+    pts.push({ ts, lat: p.latitude ?? p.lat, lon: p.longitude ?? p.lon, alt });
   }
-  out.sort((a, b) => a.ts - b.ts);
+  pts.sort((a, b) => a.ts - b.ts);
+  const out = [];
+  for (const q of pts) if (!out.length || q.ts !== out[out.length - 1].ts) out.push(q);
   return out;
 }
 async function refreshPrediction(serial) {
@@ -424,9 +439,9 @@ async function refreshPrediction(serial) {
     const url = SH_PRED + "?vehicles=" + encodeURIComponent(serial);
     const r = await fetch(url);
     const text = await r.text();
-    $("debugPred").textContent = `HTTP ${r.status} - ${url}\n` + text.slice(0, 400);
+    const pts = predPointsFrom(JSON.parse(text));
+    $("debugPred").textContent = `HTTP ${r.status} - punti letti: ${pts.length}\n` + url + "\n" + text.slice(0, 400);
     if (!r.ok) throw new Error("HTTP " + r.status);
-    const pts = predPointsFrom(JSON.parse(text), serial);
     predCache[serial] = { t: Date.now(), pts, err: pts.length ? null : "formato non riconosciuto" };
   } catch (e) {
     predCache[serial] = { t: Date.now(), pts: null, err: e.message };
@@ -532,6 +547,23 @@ $("source").onchange = () => {
   updateInfo();
 };
 
+// ===== Quota e movimento adesso =====
+// In live l'ultimo dato può avere qualche minuto: la quota viene aggiornata con la velocità verticale.
+function altNow(p) {
+  if ($("source").value !== "live") return p.alt;
+  const age = Math.max(0, Math.min(300, (Date.now() - p.ts) / 1000));
+  return Math.max(0, p.alt + p.vz * age);
+}
+// Velocità verticale media degli ultimi 3 minuti di dati (più stabile di un solo valore)
+function vzNow(p) {
+  const pts = tracks[chosen] || [];
+  if (!pts.length) return p.vz;
+  const last = pts[pts.length - 1].ts;
+  const near = pts.filter(q => q.ts >= last - 180000);
+  if (!near.length) return p.vz;
+  return near.reduce((s, q) => s + q.vz, 0) / near.length;
+}
+
 // ===== Posizione Sole e Luna =====
 function sunAzEl(date) {
   const d = (date - Date.UTC(2000, 0, 1, 12)) / 86400000;
@@ -571,7 +603,7 @@ function thin(arr, max) {
   const step = Math.ceil(arr.length / max);
   const out = [];
   for (let i = 0; i < arr.length; i += step) out.push(arr[i]);
-  out.push(arr[arr.length - 1]);
+  if (out[out.length - 1] !== arr[arr.length - 1]) out.push(arr[arr.length - 1]);
   return out;
 }
 function buildTrail() {
@@ -591,7 +623,7 @@ function buildTrail() {
   let maxQ = null;
   for (const q of tr) if (!maxQ || q.alt > maxQ.alt) maxQ = q;
 
-  const t = { past: thin(past, 600), ascent: [], descent: [], burst: null, landing: null };
+  const t = { past: thin(past, MAX_PAST_PTS), ascent: [], descent: [], burst: null, landing: null, nPast: tr.length };
 
   const pred = live ? predCache[chosen] : null;
   if (pred && pred.pts && pred.pts.length) {
@@ -600,13 +632,12 @@ function buildTrail() {
     for (let i = 1; i < pts.length; i++) if (pts[i].alt > pts[bi].alt) bi = i;
     const b = pts[bi];
     t.landing = pts[pts.length - 1];
+    t.nPred = pts.length;
     if (b.ts > now) {
-      // Il pallone deve ancora scoppiare: salita prevista e discesa prevista
       t.burst = { lat: b.lat, lon: b.lon, alt: b.alt, ts: b.ts, predicted: true };
       t.ascent = [here, ...pts.slice(0, bi + 1).filter(q => q.ts > now)];
       t.descent = [b, ...pts.slice(bi + 1).filter(q => q.ts > now)];
     } else {
-      // Scoppio già avvenuto: il resto previsto è solo discesa
       t.descent = [here, ...pts.filter(q => q.ts > now)];
     }
   }
@@ -614,8 +645,8 @@ function buildTrail() {
   if (!t.burst && maxQ && maxQ.ts <= now && maxQ.alt - cur.alt > 300) {
     t.burst = { lat: maxQ.lat, lon: maxQ.lon, alt: maxQ.alt, ts: maxQ.ts, predicted: false };
   }
-  t.ascent = thin(t.ascent, 300);
-  t.descent = thin(t.descent, 300);
+  t.ascent = thin(t.ascent, MAX_PRED_PTS);
+  t.descent = thin(t.descent, MAX_PRED_PTS);
   trail = t;
 }
 
@@ -652,10 +683,12 @@ function drawMark(pt, color, title, sub, az, el, big) {
   trailCtx.fillStyle = color;
   trailCtx.strokeText(title, pr.x + r + 6, pr.y - 2);
   trailCtx.fillText(title, pr.x + r + 6, pr.y - 2);
-  trailCtx.font = "12px system-ui, sans-serif";
-  trailCtx.strokeText(sub, pr.x + r + 6, pr.y + 13);
-  trailCtx.fillStyle = "#fff";
-  trailCtx.fillText(sub, pr.x + r + 6, pr.y + 13);
+  if (sub) {
+    trailCtx.font = "12px system-ui, sans-serif";
+    trailCtx.strokeText(sub, pr.x + r + 6, pr.y + 13);
+    trailCtx.fillStyle = "#fff";
+    trailCtx.fillText(sub, pr.x + r + 6, pr.y + 13);
+  }
   return true;
 }
 function drawTrail(az, el) {
@@ -691,15 +724,19 @@ function balloonPhase(p) {
   const sepDeg = deg(Math.acos(Math.max(-1, Math.min(1, cosSep))));
   return Math.round((1 + Math.cos(rad(180 - sepDeg))) / 2 * 100);
 }
-function smoothedVz(serial, ts) {
-  const pts = tracks[serial] || [];
-  const near = pts.filter(q => q.ts <= ts).slice(-5);
-  if (!near.length) return 0;
-  return near.reduce((s, q) => s + q.vz, 0) / near.length;
-}
+// Tempo di discesa dalla quota attuale, con l'aria più densa in basso (la discesa rallenta)
 function descentMinutes(alt, vz) {
   const k = 2 * SCALE_H;
   return k * (Math.exp(Math.max(0, alt) / k) - 1) / Math.abs(vz) / 60;
+}
+// Atterraggio calcolato adesso, partendo dalla quota stimata di questo momento
+function localLanding(p) {
+  const v = vzNow(p);
+  if (v > -0.5) return null;
+  const mins = descentMinutes(altNow(p), v);
+  if (!isFinite(mins) || mins > 300) return null;
+  const base = $("source").value === "live" ? Date.now() : p.ts;
+  return { ts: base + mins * 60000 };
 }
 function clockAt(ms) { return new Date(ms).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" }); }
 
@@ -709,7 +746,9 @@ function updateInfo() {
   if (!p) { $("balloonInfo").textContent = "Nessun pallone selezionato."; $("infoTable").innerHTML = ""; $("predStatus").textContent = ""; return; }
   const g = aimTo(p.lat, p.lon, p.alt);
   const apparentArcsec = (2 / g.slant) * 180 / Math.PI * 3600;
-  const motion = p.vz > 0.1 ? "in salita" : p.vz < -0.1 ? "in discesa" : "stabile";
+  const vNow = vzNow(p);
+  const aNow = altNow(p);
+  const motion = vNow > 0.3 ? "in salita" : vNow < -0.3 ? "in discesa" : "stabile";
   const ageMin = (Date.now() - p.ts) / 60000;
   const live = $("source").value === "live";
   const stale = ageMin > 10 && live;
@@ -722,48 +761,46 @@ function updateInfo() {
     burstRow = ["Scoppio previsto (SondeHub)", clockAt(b.ts) + " a quota " + (b.alt / 1000).toFixed(1) + " km"];
   } else if (b) {
     burstRow = ["Scoppio", "avvenuto alle " + clockAt(b.ts) + ", quota max " + (b.alt / 1000).toFixed(1) + " km (dato reale)"];
-  } else if (p.vz > 0.1 && p.alt < BURST_ALT) {
-    const mins = (BURST_ALT - p.alt) / p.vz / 60;
-    burstRow = ["Scoppio stimato (modello)", clockAt(p.ts + mins * 60000) + " a " + BURST_ALT / 1000 + " km (stima, senza previsione)"];
+  } else if (vNow > 0.3 && aNow < BURST_ALT) {
+    const mins = (BURST_ALT - aNow) / vNow / 60;
+    burstRow = ["Scoppio stimato (modello)", clockAt(Math.max(p.ts, Date.now()) + mins * 60000) + " a " + BURST_ALT / 1000 + " km (stima, senza previsione)"];
   } else {
     burstRow = ["Scoppio", "non previsto"];
   }
 
-  // Atterraggio
+  // Atterraggio: previsione SondeHub se c'è, altrimenti calcolo locale da adesso
   let landRow;
   if (pred && pred.pts && pred.pts.length) {
     const L = pred.pts[pred.pts.length - 1];
     const dk = (aimTo(L.lat, L.lon, 0).slant / 1000).toFixed(1);
     landRow = ["Atterraggio previsto (SondeHub)", clockAt(L.ts) + " - a " + dk + " km da te"];
   } else {
-    const vzS = smoothedVz(chosen, p.ts);
-    if (vzS < -0.5) {
-      const mins = descentMinutes(p.alt, vzS);
-      landRow = ["Atterraggio stimato (locale)", clockAt(p.ts + mins * 60000) + " (modello aria)"];
-    } else {
-      landRow = ["Atterraggio", "non stimabile"];
-    }
+    const loc = localLanding(p);
+    landRow = loc ? ["Atterraggio stimato (locale)", clockAt(loc.ts) + " (ricalcolato adesso)"] : ["Atterraggio", "non stimabile"];
   }
 
   let predLine = "";
   if (live && (!pred || (pred.pts === null && pred.err === "in corso"))) {
     predLine = "Previsione SondeHub: in caricamento...";
   } else if (pred && pred.pts && pred.pts.length) {
-    predLine = "Previsione SondeHub aggiornata alle " + clockAt(pred.t);
+    predLine = "Previsione SondeHub: " + pred.pts.length + " punti, aggiornata alle " + clockAt(pred.t);
   } else if (pred) {
     predLine = "Previsione SondeHub non disponibile (" + (pred.err || "nessun dato") + "): mostro la stima locale.";
   }
   $("predStatus").textContent = predLine;
 
   const note = stale ? " - ATTENZIONE: dato di " + Math.round(ageMin) + " min fa" : "";
+  const trendTxt = vNow > 0.3 ? "↑ sale" : vNow < -0.3 ? "↓ scende" : "stabile";
   $("balloonInfo").textContent = `Pallone ${chosen}` + (stale ? " (dati non recenti)" : "");
   $("infoTable").innerHTML = [
     ["Ora ultimo dato", clockAt(p.ts) + note],
-    ["Quota", (p.alt / 1000).toFixed(2) + " km"],
-    ["Velocità verticale", (p.vz >= 0 ? "+" : "") + p.vz.toFixed(1) + " m/s (" + motion + ")"],
+    ["Quota all'ultimo dato", (p.alt / 1000).toFixed(2) + " km"],
+    ["Quota adesso (stimata)", (aNow / 1000).toFixed(2) + " km"],
+    ["Movimento", trendTxt + " (" + (vNow >= 0 ? "+" : "") + vNow.toFixed(1) + " m/s, media ultimi 3 min)"],
     ["Direzione di movimento", (p.hd != null ? p.hd.toFixed(0) + "°" : "--") + " (orizzontale " + (p.vh * 3.6).toFixed(1) + " km/h)"],
     burstRow,
     landRow,
+    ["Punti dati ricevuti", (trail && trail.nPast != null ? trail.nPast : "--") + " (passati)" + (trail && trail.nPred ? ", " + trail.nPred + " previsti" : "")],
     ["Dimensione apparente", apparentArcsec.toFixed(1) + " arcsec"],
     ["Fase del pallone (dal Sole)", balloonPhase(p) + "% illuminata"],
     ["Distanza", (g.slant / 1000).toFixed(1) + " km"],
@@ -823,6 +860,17 @@ function placeAstro(el, dAz, dEl) {
   el.style.left = p.x + "px";
   el.style.top = p.y + "px";
 }
+function updateAltHud(p) {
+  const now = performance.now();
+  if (now - lastAltDisplay < 250) return;
+  lastAltDisplay = now;
+  if (!p) { $("arAlt").textContent = "--"; $("arVz").textContent = "--"; return; }
+  const a = altNow(p), v = vzNow(p);
+  $("arAlt").textContent = (a / 1000).toFixed(2) + " km";
+  const arrow = v > 0.3 ? "↑ sale " : v < -0.3 ? "↓ scende " : "stabile ";
+  $("arVz").textContent = arrow + (v >= 0 ? "+" : "") + v.toFixed(1) + " m/s";
+  $("arVz").className = "big-num " + (v > 0.3 ? "ok" : v < -0.3 ? "warn" : "");
+}
 function loop() {
   requestAnimationFrame(loop);
   const now = Date.now();
@@ -837,6 +885,9 @@ function loop() {
   // In replay la posizione cambia di continuo: ricostruisco la traccia ogni mezzo secondo
   if (!live && chosen && performance.now() - lastTrailBuild > 500) buildTrail();
 
+  const p = currentPoint();
+  if (inAR) updateAltHud(p);
+
   if (inAR && az != null) {
     const s = astroNow.sun, m = astroNow.moon;
     $("sunMark").style.display = "none"; $("moonMark").style.display = "none";
@@ -850,7 +901,6 @@ function loop() {
     trailCtx.clearRect(0, 0, window.innerWidth, window.innerHeight);
   }
 
-  const p = currentPoint();
   if (!p || az == null) { lastBeepErr = null; soundFor(null); $("arrowWrap").style.display = "none"; return; }
   const g = aimTo(p.lat, p.lon, p.alt);
   const dAz = angDiff(g.az, az);
@@ -865,7 +915,7 @@ function loop() {
     lastDisplay = perf;
     $("arDelta").textContent = (dAz >= 0 ? "dx " : "sx ") + Math.abs(dAz).toFixed(1) + "°  " + (dEl >= 0 ? "su " : "giù ") + Math.abs(dEl).toFixed(1) + "°";
     $("arDelta").className = "big-num " + (centered ? "ok" : err < 10 ? "warn" : "bad");
-    $("arDist").textContent = (g.slant / 1000).toFixed(0) + " km";
+    $("arDist").textContent = (g.slant / 1000).toFixed(1) + " km";
     $("arHint").textContent = centered ? "Centrato" : "Gira il telefono verso il pallone";
     $("distLabel").textContent = err.toFixed(1) + "°";
   }
