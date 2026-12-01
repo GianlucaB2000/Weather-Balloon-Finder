@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Puntamento pallone v28</title>
+<title>Puntamento pallone v31</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
@@ -71,8 +71,8 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
 </head>
 <body>
 
-<h1>Puntamento pallone v28</h1>
-<div class="dim" id="status">v28 - Avvio in corso.</div>
+<h1>Puntamento pallone v31</h1>
+<div class="dim" id="status">v31 - Avvio in corso.</div>
 
 <div class="card">
   <div class="row"><button id="startBtn" class="big" style="display:none">Attiva sensori</button></div>
@@ -1604,7 +1604,7 @@ function drawTrail(az, el) {
   strokeBanded(trail.past, az, el);
   strokePath(trail.ascent, COL_ASC, [10, 7], az, el);
   strokePath(trail.descent, COL_DESC, [10, 7], az, el);
-  if (trail.launch) drawMark({ lat: trail.launch.lat, lon: trail.launch.lon, alt: 0 }, COL_LAUNCH, "DECOLLO", "", az, el, false);
+  if (trail.launch) drawMark({ lat: trail.launch.lat, lon: trail.launch.lon, alt: 0 }, COL_LAUNCH, "PRIMO PUNTO <500 m", "", az, el, false); // v31: non è il decollo
   if (trail.landing) drawMark(trail.landing, COL_DESC, "ATTERRAGGIO", "previsto (Tawhiri)", az, el, false);
   const lc = landCache[chosen];
   if (lc && lc.res && trail.isNow) drawMark(lc.res, COL_LAND_CORR, "ATTERRAGGIO (profilo)", "", az, el, false);
@@ -1742,6 +1742,12 @@ $("calMoonBtn").onclick=()=>calibrateOn("Luna");
 $("calReset").onclick=()=>{sinSum=cosSum=calCount=calElSum=calElCount=0;saveCal();showCal();};
 
 // ===== Suono =====
+// v31: suono di conferma quando il pallone entra al centro (una volta per ingresso)
+let confirmedCenter = false;
+function confirmSound() {
+  bip(1500, 0.12, 0.4);
+  setTimeout(() => bip(2000, 0.18, 0.4), 130);
+}
 function soundFor(err) {
   if (!pointing || err == null) {
     if (beepTimer) { clearTimeout(beepTimer); beepTimer = null; }
@@ -1757,14 +1763,16 @@ function soundFor(err) {
     if (!pointing || lastBeepErr == null) { beepTimer = null; return; }
     const e = lastBeepErr;
     const centered = e < CENTER_DEG;
-    bip(centered ? 1100 : 700, 0.06, 0.1);
+    if (centered && !confirmedCenter) { confirmSound(); confirmedCenter = true; }
+    if (!centered) confirmedCenter = false;
+    bip(centered ? 1100 : 700, 0.06, 0.3); // v31: volume aumentato
     beepTimer = setTimeout(cycle, centered ? 120 : Math.max(150, Math.min(1200, e * 20)));
   };
   cycle();
 }
 $("testSound").onclick = () => {
   ensureAudio();
-  setTimeout(() => { bip(880, 0.15, 0.2); setTimeout(() => bip(1320, 0.15, 0.2), 200); }, 100);
+  setTimeout(() => { bip(880, 0.15, 0.4); setTimeout(() => bip(1320, 0.15, 0.4), 200); }, 100);
   $("status").textContent = audioReady() ? "Suono attivo" : "Suono bloccato dal browser: tocca di nuovo Test suono";
 };
 
