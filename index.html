@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Puntamento pallone v7</title>
+<title>Puntamento pallone v8</title>
 <style>
 :root{color-scheme:dark;--bg:#0b1020;--fg:#e8edf7;--dim:#8a94a8;--ok:#3ddc84;--warn:#ffb020;--bad:#ff5a5a;--card:#121a30;--line:#22304f}
 *{box-sizing:border-box}
@@ -22,6 +22,7 @@ button.big{width:100%;padding:16px;font-size:18px;margin:6px 0}
 table{width:100%;border-collapse:collapse;font-size:14px}
 td,th{padding:6px 4px;border-bottom:1px solid var(--line);text-align:left}
 pre{white-space:pre-wrap;word-break:break-all;font-size:11px;color:var(--dim);max-height:120px;overflow:auto}
+details summary{cursor:pointer;color:var(--dim);margin:8px 0}
 #ar{position:fixed;inset:0;display:none;background:#000;z-index:10}
 #ar video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 #marker{position:absolute;width:44px;height:44px;margin:-22px 0 0 -22px;border:3px solid var(--ok);border-radius:50%;pointer-events:none;display:none}
@@ -51,8 +52,8 @@ pre{white-space:pre-wrap;word-break:break-all;font-size:11px;color:var(--dim);ma
 </head>
 <body>
 
-<h1>Puntamento pallone v7</h1>
-<div class="dim" id="status">v7 - Avvio in corso.</div>
+<h1>Puntamento pallone v8</h1>
+<div class="dim" id="status">v8 - Avvio in corso.</div>
 
 <div class="card">
   <div class="row"><button id="startBtn" class="big" style="display:none">Attiva sensori</button></div>
@@ -89,11 +90,18 @@ pre{white-space:pre-wrap;word-break:break-all;font-size:11px;color:var(--dim);ma
 </div>
 
 <div class="card">
-  <div class="row"><b>Palloni (ultime 12 ore, sopra l'orizzonte)</b> <button id="refreshBtn">Aggiorna</button></div>
+  <div class="row"><b>Palloni (ultime 3 ore, sopra l'orizzonte)</b> <button id="refreshBtn">Aggiorna</button></div>
   <table>
     <thead><tr><th>Serial</th><th>Az</th><th>El</th><th>Distanza</th><th>Ultimo</th></tr></thead>
     <tbody id="list"><tr><td colspan="5" class="dim">Caricamento...</td></tr></tbody>
   </table>
+  <details>
+    <summary>Palloni più vecchi di 3 ore</summary>
+    <table>
+      <thead><tr><th>Serial</th><th>Az</th><th>El</th><th>Distanza</th><th>Ultimo</th></tr></thead>
+      <tbody id="oldList"><tr><td colspan="5" class="dim">Nessuno.</td></tr></tbody>
+    </table>
+  </details>
 </div>
 
 <div class="card">
@@ -153,6 +161,7 @@ const SCALE_H = 8500;
 const HFOV = 65, VFOV = 48;
 const DEADZONE = 0.3;
 const CENTER_DEG = 3;
+const FRESH_MS = 3 * 3600 * 1000;      // oltre 3 ore = "vecchio"
 
 // ===== Stato =====
 let fAzX = 0, fAzY = 0, fEl = null, fVel = 0;
@@ -251,33 +260,42 @@ function bip(freq, dur, vol) {
   o.start(t); o.stop(t + dur + 0.02);
 }
 
-// ===== Sensori: partono da soli su Android; su iPhone serve un tocco =====
+// ===== Sensori: tentativo automatico; se il browser lo blocca, parte al primo tocco ovunque =====
 async function startSensors() {
   if (sensorsOn) return;
-  if (typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function") {
-    try {
+  try {
+    if (typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function") {
       const p = await DeviceOrientationEvent.requestPermission();
       if (p !== "granted") throw new Error("permesso negato");
-    } catch (err) {
-      $("status").textContent = "Sensori non disponibili: " + err.message + ". Serve HTTPS.";
-      return;
     }
+  } catch (err) {
+    $("status").textContent = "Sensori bloccati dal browser: tocca una volta lo schermo.";
+    return false;
   }
   sensorsOn = true;
-  $("startBtn").style.display = "none";
-
+  let sensorName = "standard";
   if ("AbsoluteOrientationSensor" in window) {
     try {
       const qs = new AbsoluteOrientationSensor({ frequency: 60 });
       qs.addEventListener("reading", () => { quatActive = true; feedQuat(qs.quaternion); });
       qs.addEventListener("error", () => { quatActive = false; });
       qs.start();
+      sensorName = "preciso (fusione)";
     } catch (e) {}
   }
   window.addEventListener("deviceorientationabsolute", e => { absoluteSeen = true; if (!quatActive) onOrientation(e); }, true);
   window.addEventListener("deviceorientation", e => { if (!absoluteSeen && !quatActive) onOrientation(e); }, true);
-  $("status").textContent = "v7 - Sensori attivi.";
+  $("status").textContent = "v8 - Sensori attivi: sensore " + sensorName + ".";
+  return true;
 }
+// Primo tocco ovunque sullo schermo, usato se il browser ha bloccato i sensori
+document.addEventListener("pointerdown", async function firstTouch() {
+  if (sensorsOn) return;
+  const ok = await startSensors();
+  if (ok) document.removeEventListener("pointerdown", firstTouch);
+});
+// Tentativo automatico all'apertura
+startSensors();
 
 // ===== Dati SondeHub =====
 async function fetchTelemetry(params) {
@@ -310,32 +328,36 @@ async function refresh() {
       sondes[serial] = pts[pts.length - 1];
     }
     renderList();
-    $("status").textContent = `v7 - Aggiornato alle ${new Date().toLocaleTimeString("it-IT")} - palloni: ${Object.keys(sondes).length}`;
+    $("status").textContent = `v8 - Aggiornato alle ${new Date().toLocaleTimeString("it-IT")} - palloni: ${Object.keys(sondes).length}`;
   } catch (err) {
     $("status").textContent = "Errore dati: " + err.message;
   }
 }
+function rowHtml(s, g, d) {
+  return `<tr><td><a href="#" data-s="${s}" style="color:#8ab4ff">${s}</a></td>
+     <td>${g.az.toFixed(0)}°</td><td>${g.el.toFixed(1)}°</td>
+     <td>${(g.slant / 1000).toFixed(1)} km</td>
+     <td class="dim">${clockAt(d.ts)}</td></tr>`;
+}
 function renderList() {
-  const rows = [];
+  const fresh = [], old = [];
+  const now = Date.now();
   for (const s of Object.keys(sondes)) {
     const d = sondes[s];
     const g = aimTo(d.lat, d.lon, d.alt);
     if (g.el <= 0) continue;
-    rows.push({ s, g, d });
+    (now - d.ts > FRESH_MS ? old : fresh).push({ s, g, d });
   }
-  rows.sort((a, b) => a.g.slant - b.g.slant);
+  fresh.sort((a, b) => a.g.slant - b.g.slant);
+  old.sort((a, b) => b.d.ts - a.d.ts);
   const tb = $("list");
-  if (!rows.length) {
-    tb.innerHTML = '<tr><td colspan="5" class="dim">Nessun pallone sopra l\'orizzonte nelle ultime 12 ore.</td></tr>';
-    return;
-  }
-  tb.innerHTML = rows.map(({ s, g, d }) =>
-    `<tr><td><a href="#" data-s="${s}" style="color:#8ab4ff">${s}</a></td>
-     <td>${g.az.toFixed(0)}°</td><td>${g.el.toFixed(1)}°</td>
-     <td>${(g.slant / 1000).toFixed(1)} km</td>
-     <td class="dim">${new Date(d.ts).toLocaleTimeString("it-IT")}</td></tr>`
-  ).join("");
-  tb.querySelectorAll("a[data-s]").forEach(a => a.onclick = ev => { ev.preventDefault(); chooseBalloon(a.dataset.s); });
+  tb.innerHTML = fresh.length
+    ? fresh.map(({ s, g, d }) => rowHtml(s, g, d)).join("")
+    : '<tr><td colspan="5" class="dim">Nessun pallone sopra l\'orizzonte nelle ultime 3 ore.</td></tr>';
+  $("oldList").innerHTML = old.length
+    ? old.map(({ s, g, d }) => rowHtml(s, g, d)).join("")
+    : '<tr><td colspan="5" class="dim">Nessuno.</td></tr>';
+  document.querySelectorAll("a[data-s]").forEach(a => a.onclick = ev => { ev.preventDefault(); chooseBalloon(a.dataset.s); });
 }
 function chooseBalloon(serial) {
   chosen = serial;
@@ -447,7 +469,14 @@ function balloonPhase(p) {
   const sepDeg = deg(Math.acos(Math.max(-1, Math.min(1, cosSep))));
   return Math.round((1 + Math.cos(rad(180 - sepDeg))) / 2 * 100);
 }
-// Tempo di discesa con densità dell'aria crescente verso terra
+// Velocità di discesa mediata sugli ultimi 5 punti (riduce il rumore dei singoli dati)
+function smoothedVz(serial, ts) {
+  const pts = tracks[serial] || [];
+  const near = pts.filter(q => q.ts <= ts).slice(-5);
+  if (!near.length) return 0;
+  return near.reduce((s, q) => s + q.vz, 0) / near.length;
+}
+// Tempo di discesa con densità dell'aria crescente verso terra (v ∝ 1/√ρ, ρ ∝ e^(-h/H))
 function descentMinutes(alt, vz) {
   const k = 2 * SCALE_H;
   return k * (Math.exp(Math.max(0, alt) / k) - 1) / Math.abs(vz) / 60;
@@ -461,18 +490,19 @@ function updateInfo() {
   const motion = p.vz > 0.1 ? "in salita" : p.vz < -0.1 ? "in discesa" : "stabile";
   const ageMin = (Date.now() - p.ts) / 60000;
   const stale = ageMin > 10 && $("source").value === "live";
+  const vzS = smoothedVz(chosen, p.ts);
 
   let timeRow;
   if (p.vz > 0.1 && p.alt < BURST_ALT) {
     const mins = (BURST_ALT - p.alt) / p.vz / 60;
     timeRow = ["Scoppio stimato", clockAt(p.ts + mins * 60000) + " (scoppio a " + BURST_ALT / 1000 + " km)"];
-  } else if (p.vz < -0.5) {
-    const mins = descentMinutes(p.alt, p.vz);
-    timeRow = ["Atterraggio stimato", clockAt(p.ts + mins * 60000) + " (stima con densità dell'aria)"];
+  } else if (vzS < -0.5) {
+    const mins = descentMinutes(p.alt, vzS);
+    timeRow = ["Atterraggio stimato", clockAt(p.ts + mins * 60000) + " (discesa media " + vzS.toFixed(1) + " m/s, modello aria)"];
   } else {
     timeRow = ["Tempo stimato", "non stimabile"];
   }
-  const note = stale ? " - ATTENZIONE: ultimo dato di " + Math.round(ageMin) + " min fa, stima non affidabile" : "";
+  const note = stale ? " - ATTENZIONE: dato di " + Math.round(ageMin) + " min fa" : "";
 
   $("balloonInfo").textContent = `Pallone ${chosen}` + (stale ? " (dati non recenti)" : "");
   $("infoTable").innerHTML = [
@@ -549,11 +579,9 @@ function loop() {
 
   if (inAR && az != null) {
     const s = astroNow.sun, m = astroNow.moon;
-    const dSAz = angDiff(s.az, az), dSEl = s.el - el;
-    const dMAz = angDiff(m.az, az), dMEl = m.el - el;
     $("sunMark").style.display = "none"; $("moonMark").style.display = "none";
-    if (s.el >= 0) placeMark($("sunMark"), dSAz, dSEl);
-    if (m.el >= 0) placeMark($("moonMark"), dMAz, dMEl);
+    if (s.el >= 0) placeMark($("sunMark"), angDiff(s.az, az), s.el - el);
+    if (m.el >= 0) placeMark($("moonMark"), angDiff(m.az, az), m.el - el);
     $("calSunBtn").style.display = s.el >= 5 ? "block" : "none";
     $("calMoonBtn").style.display = m.el >= 5 ? "block" : "none";
   } else {
@@ -636,15 +664,8 @@ $("refreshBtn").onclick = refresh;
 $("arBtn").onclick = openAR;
 $("arClose").onclick = closeAR;
 
-// ===== Avvio automatico =====
+// ===== Avvio =====
 $("arBtn").disabled = false;
-const needsTap = typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function";
-if (needsTap) {
-  $("startBtn").style.display = "block";
-  $("status").textContent = "v7 - Su iPhone tocca 'Attiva sensori' una volta.";
-} else {
-  startSensors();
-}
 refresh();
 setInterval(refresh, REFRESH_MS);
 requestAnimationFrame(loop);
