@@ -107,6 +107,15 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
 
 <div class="card">
   <div class="row"><b>Palloni (ultime 3 ore, sopra l'orizzonte)</b> <button id="refreshBtn">Aggiorna</button></div>
+  <div class="row">
+    <label class="dim">Raggio:
+      <select id="radiusSel">
+        <option value="300">300 km</option>
+        <option value="600" selected>600 km</option>
+        <option value="0">tutti sopra l'orizzonte</option>
+      </select>
+    </label>
+  </div>
   <table>
     <thead><tr><th>Serial</th><th>Az</th><th>El</th><th>Distanza</th><th>Ultimo</th></tr></thead>
     <tbody id="list"><tr><td colspan="5" class="dim">Caricamento...</td></tr></tbody>
@@ -619,17 +628,19 @@ function rowHtml(s, g, d) {
 function renderList() {
   const fresh = [], old = [];
   const now = Date.now();
+  const maxKm = Number($("radiusSel").value);
   for (const s of Object.keys(sondes)) {
     const d = sondes[s];
     const g = aimTo(d.lat, d.lon, d.alt);
     if (g.el <= 0) continue;
+    if (maxKm > 0 && g.slant / 1000 > maxKm) continue;
     (now - d.ts > FRESH_MS ? old : fresh).push({ s, g, d });
   }
   fresh.sort((a, b) => a.g.slant - b.g.slant);
   old.sort((a, b) => b.d.ts - a.d.ts);
   $("list").innerHTML = fresh.length
     ? fresh.map(({ s, g, d }) => rowHtml(s, g, d)).join("")
-    : '<tr><td colspan="5" class="dim">Nessun pallone sopra l\'orizzonte nelle ultime 3 ore.</td></tr>';
+    : '<tr><td colspan="5" class="dim">Nessun pallone entro ' + (maxKm > 0 ? maxKm + ' km' : 'il raggio scelto') + ' sopra l\'orizzonte nelle ultime 3 ore.</td></tr>';
   $("oldList").innerHTML = old.length
     ? old.map(({ s, g, d }) => rowHtml(s, g, d)).join("")
     : '<tr><td colspan="5" class="dim">Nessuno.</td></tr>';
@@ -1425,6 +1436,7 @@ $("legendBtn").addEventListener("click", () => {
 
 $("startBtn").onclick = startSensors;
 $("refreshBtn").onclick = refresh;
+$("radiusSel").onchange = () => renderList();
 $("arBtn").onclick = openAR;
 $("arClose").onclick = closeAR;
 
