@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Puntamento pallone v21</title>
+<title>Puntamento pallone v22</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
@@ -60,7 +60,7 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
 #arBottom{position:absolute;left:8px;right:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 12px);display:flex;gap:8px}
 #pointBtn{flex:1;padding:14px;font-size:16px;background:#1d3a2a;border-color:var(--ok);user-select:none;-webkit-user-select:none}
 #pointBtn.active{background:var(--ok);color:#000}
-#legendBtn{background:rgba(18,26,48,.9)}
+#legendBtn,#arListBtn{background:rgba(18,26,48,.9)}
 #arPoints{position:absolute;inset:0;pointer-events:none;z-index:5}
 .apDot{position:absolute;transform:translate(-50%,-50%);padding:3px 6px;font-size:11px;font-weight:700;color:#fff;background:rgba(0,0,0,.6);border:1px solid #8ab4ff;border-radius:8px;pointer-events:auto;white-space:nowrap}
 .apDot.sel{background:#3ddc84;color:#000;border-color:#3ddc84}
@@ -71,8 +71,8 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
 </head>
 <body>
 
-<h1>Puntamento pallone v21</h1>
-<div class="dim" id="status">v21 - Avvio in corso.</div>
+<h1>Puntamento pallone v22</h1>
+<div class="dim" id="status">v22 - Avvio in corso.</div>
 
 <div class="card">
   <div class="row"><button id="startBtn" class="big" style="display:none">Attiva sensori</button></div>
@@ -85,13 +85,6 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
       <select id="source">
         <option value="live">Live (SondeHub)</option>
         <option value="replay">Replay (volo registrato)</option>
-      </select>
-    </label>
-    <label class="dim">Velocità:
-      <select id="speed">
-        <option value="1">1x</option>
-        <option value="10" selected>10x</option>
-        <option value="60">60x</option>
       </select>
     </label>
     <button id="pauseBtn" style="display:none">Pausa</button>
@@ -144,7 +137,7 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
 
 <div class="card">
   <button id="arBtn" class="big" disabled>Apri vista AR</button>
-  <div class="dim">Usa la fotocamera posteriore. Il suono parte da solo in AR. La barra del tempo è dentro la vista AR.</div>
+  <div class="dim">Usa la fotocamera posteriore. Il suono parte da solo in AR. In AR vedi tutti i palloni entro il raggio scelto, con la loro traccia.</div>
 </div>
 
 <div class="card">
@@ -193,7 +186,7 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
       </select>
     </div>
   </div>
-  <div id="legend" style="display:none">Passato: verde a terra, viola in alto · Salita prevista: blu tratteggiato · Discesa prevista: arancio tratteggiato · Rosa: scoppio · Verde chiaro: decollo · Giallo: atterraggio dall'ultimo dato · Linea chiara tratteggiata: orizzonte</div>
+  <div id="legend" style="display:none">Passato del pallone scelto: verde a terra, viola in alto · Salita prevista: blu tratteggiato · Discesa prevista: arancio tratteggiato · Rosa: scoppio · Verde chiaro: decollo · Giallo: atterraggio dall'ultimo dato · Linee grigio-blu: altri palloni nel raggio · Linea chiara tratteggiata: orizzonte</div>
   <div id="arList" style="display:none"></div>
   <div id="arBottom">
     <button id="pointBtn">Suono: ON</button>
@@ -223,8 +216,10 @@ const HFOV = 65;
 const DEADZONE = 0.3;
 const CENTER_DEG = 3;
 const FRESH_MS = 3 * 3600 * 1000;
+const REPLAY_SPEED = 10;               // velocità fissa del replay
 const COL_ASC = "#4da3ff", COL_DESC = "#ff8c1a", COL_BURST = "#ff4fd8", COL_LAUNCH = "#7CFC00", COL_VIEW = "#ffffff", COL_LAND_CORR = "#ffe14d";
-const MAX_PAST_PTS = 4000, MAX_PRED_PTS = 2000;
+const COL_OTHER = "rgba(138,180,255,0.55)";
+const MAX_PAST_PTS = 4000, MAX_PRED_PTS = 2000, MAX_OTHER_PTS = 300;
 const BAL_D0 = 1.5, BAL_D_TOP = 6.5, BAL_Z_TOP = 32000, CHUTE_D = 0.55;
 const LOW_ALT = 500;
 const HISTORY = "12h";
@@ -276,14 +271,14 @@ showCal();
 
 // ===== Posizione GPS =====
 function initLocation() {
-  if (!navigator.geolocation) { $("status").textContent = "v21 - GPS non disponibile, uso Casarano."; return; }
+  if (!navigator.geolocation) { $("status").textContent = "v22 - GPS non disponibile, uso Casarano."; return; }
   navigator.geolocation.getCurrentPosition(pos => {
     OBS.lat = pos.coords.latitude;
     OBS.lon = pos.coords.longitude;
-    $("status").textContent = `v21 - Posizione GPS: ${OBS.lat.toFixed(4)}, ${OBS.lon.toFixed(4)}`;
+    $("status").textContent = `v22 - Posizione GPS: ${OBS.lat.toFixed(4)}, ${OBS.lon.toFixed(4)}`;
     refresh();
   }, () => {
-    $("status").textContent = "v21 - Posizione non concessa, uso Casarano.";
+    $("status").textContent = "v22 - Posizione non concessa, uso Casarano.";
   }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 600000 });
 }
 
@@ -403,7 +398,7 @@ async function startSensors() {
   }
   window.addEventListener("deviceorientationabsolute", e => { absoluteSeen = true; if (!quatActive) onOrientation(e); }, true);
   window.addEventListener("deviceorientation", e => { if (!absoluteSeen && !quatActive) onOrientation(e); }, true);
-  $("status").textContent = "v21 - Sensori attivi: sensore " + sensorName + ".";
+  $("status").textContent = "v22 - Sensori attivi: sensore " + sensorName + ".";
   return true;
 }
 document.addEventListener("pointerdown", async function firstTouch() {
@@ -458,7 +453,7 @@ async function refresh() {
     }
     if (chosen) await fetchSerialTrack(chosen).catch(() => {});
     renderList();
-    $("status").textContent = `v21 - Aggiornato alle ${new Date().toLocaleTimeString("it-IT")} - palloni: ${Object.keys(sondes).length}`;
+    $("status").textContent = `v22 - Aggiornato alle ${new Date().toLocaleTimeString("it-IT")} - palloni: ${Object.keys(sondes).length}`;
     if (chosen) {
       if ($("source").value === "live") refreshForecast(chosen);
       refreshLanding(chosen);
@@ -570,7 +565,6 @@ async function refreshForecast(serial, force) {
 }
 
 // ===== Altezza del suolo e correzione per l'atterraggio =====
-// Altezza del suolo da Open-Meteo (modello 90 m, gratuito)
 async function groundAt(lat, lon) {
   const key = lat.toFixed(3) + "," + lon.toFixed(3);
   const c = groundCache[key];
@@ -586,7 +580,6 @@ async function groundAt(lat, lon) {
   groundCache[key] = { t: Date.now(), h };
   return h;
 }
-// Differenza tra altezza GPS e altezza sul livello del mare (geoide), misurata sul decollo
 async function geoidOffset(serial) {
   if (offsetCache[serial] !== undefined) return offsetCache[serial];
   const tr = tracks[serial] || [];
@@ -599,7 +592,6 @@ async function geoidOffset(serial) {
   offsetCache[serial] = N;
   return N;
 }
-// Atterraggio dall'ultimo dato: altezza sopra il suolo / velocità di discesa, poi spostamento col vento misurato
 async function correctedLanding(p, N) {
   const aNow = altNow(p);
   const v = vzNow(p);
@@ -628,6 +620,7 @@ async function refreshLanding(serial) {
   if (chosen === serial) { buildTrail(); updateInfo(); updateMap(); }
 }
 
+// ===== Elenco palloni =====
 function rowHtml(s, g, d) {
   return `<tr><td><a href="#" data-s="${s}" style="color:#8ab4ff">${s}</a></td>
      <td>${g.az.toFixed(0)}°</td><td>${g.el.toFixed(1)}°</td>
@@ -674,7 +667,6 @@ function distM(la1, lo1, la2, lo2) {
   const dx = (lo2 - lo1) * 111000 * Math.cos(rad((la1 + la2) / 2));
   return Math.hypot(dx, dy);
 }
-// Area di ricerca calcolata dagli atterraggi
 function searchArea(pts) {
   if (pts.length === 1) return { lat: pts[0].lat, lon: pts[0].lon, r: 500 };
   const [a, b] = pts;
@@ -768,8 +760,7 @@ function startReplay(serial) {
   updateTimeUI();
 }
 function replayPlaybackTime() {
-  const speed = Number($("speed").value);
-  return replayStartTrack + (replayPaused ? pausedAt : (performance.now() - replayStartWall) * speed);
+  return replayStartTrack + (replayPaused ? pausedAt : (performance.now() - replayStartWall) * REPLAY_SPEED);
 }
 function currentPoint() {
   if (!chosen) return null;
@@ -799,12 +790,6 @@ $("pauseBtn").onclick = () => {
     replayStartTrack = replayStartTrack + pausedAt;
     replayPaused = false;
     $("pauseBtn").textContent = "Pausa";
-  }
-};
-$("speed").onchange = () => {
-  if (replayRunning && !replayPaused) {
-    replayStartTrack = replayPlaybackTime();
-    replayStartWall = performance.now();
   }
 };
 $("source").onchange = () => {
@@ -843,7 +828,6 @@ function updateTimeUI() {
   const vt = viewTs ?? now;
   $("timeSlider").value = Math.round(clampN((vt - tMin) / (tMax - tMin), 0, 1) * 1000);
 
-  // Posizione del pallone in quel momento, dal volo passato o dalla previsione
   const tr = tracks[chosen] || [];
   const rec = fcCache[chosen];
   const fc = rec && rec.pts ? rec.pts : [];
@@ -947,7 +931,7 @@ function moonAzEl(date) {
   return { az: (deg(azM) + 180 + 360) % 360, el: deg(el) };
 }
 
-// ===== Traiettoria =====
+// ===== Traiettoria del pallone scelto =====
 function thin(arr, max) {
   if (arr.length <= max) return arr;
   const step = Math.ceil(arr.length / max);
@@ -1088,6 +1072,29 @@ function drawMark(pt, color, title, sub, az, el, big) {
   }
   return true;
 }
+
+// ===== Tracce degli altri palloni nel raggio =====
+function drawOtherTracks(az, el) {
+  for (const { s } of visibleBalloons()) {
+    if (s === chosen) continue;
+    const tr = tracks[s];
+    if (!tr || tr.length < 2) continue;
+    const pts = thin(tr, MAX_OTHER_PTS);
+    trailCtx.beginPath();
+    trailCtx.strokeStyle = COL_OTHER;
+    trailCtx.lineWidth = 2;
+    trailCtx.setLineDash([]);
+    let started = false;
+    for (const q of pts) {
+      const pr = projAim(q.lat, q.lon, q.alt, az, el);
+      if (!pr) { started = false; continue; }
+      if (!started) { trailCtx.moveTo(pr.x, pr.y); started = true; }
+      else trailCtx.lineTo(pr.x, pr.y);
+    }
+    trailCtx.stroke();
+  }
+}
+
 function drawHorizon(az, el) {
   const W = window.innerWidth, H = window.innerHeight;
   const f = (W / 2) / Math.tan(rad(HFOV / 2));
@@ -1125,6 +1132,7 @@ function drawTrail(az, el) {
   $("offHint").textContent = "";
   if (az == null) return;
   drawHorizon(az, el);
+  drawOtherTracks(az, el);
   if (!trail) return;
   strokeBanded(trail.past, az, el);
   strokePath(trail.ascent, COL_ASC, [10, 7], az, el);
@@ -1446,7 +1454,7 @@ $("legendBtn").addEventListener("click", () => {
   l.style.display = l.style.display === "none" ? "block" : "none";
 });
 
-// ===== Palloni selezionabili dalla AR =====
+// ===== Palloni nel raggio, selezionabili dalla AR =====
 let arListOpen = false, lastArList = 0;
 const apDots = {};
 function visibleBalloons() {
