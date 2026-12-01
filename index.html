@@ -62,7 +62,7 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
 #pointBtn.active{background:var(--ok);color:#000}
 #legendBtn,#arListBtn{background:rgba(18,26,48,.9)}
 #arPoints{position:absolute;inset:0;pointer-events:none;z-index:5}
-.apDot{position:absolute;transform:translate(-50%,-50%);padding:3px 6px;font-size:11px;font-weight:700;color:#fff;background:rgba(0,0,0,.6);border:2px solid #8ab4ff;border-radius:8px;pointer-events:auto;white-space:nowrap}
+.apDot{position:absolute;transform:translate(16px,-30px);padding:2px 4px;font-size:10px;font-weight:700;color:#fff;background:rgba(0,0,0,.6);border:2px solid #8ab4ff;border-radius:8px;pointer-events:auto;white-space:nowrap}
 .apDot.sel{background:#3ddc84;color:#000;border-color:#3ddc84}
 #arList{position:absolute;left:8px;right:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 64px);max-height:45%;overflow-y:auto;background:rgba(0,0,0,.85);border-radius:10px;padding:6px;z-index:12}
 .arRow{display:block;width:100%;text-align:left;margin:4px 0;font-size:14px;padding:8px 10px}
@@ -71,8 +71,8 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
 </head>
 <body>
 
-<h1>Puntamento pallone v35</h1>
-<div class="dim" id="status">v35 - Avvio in corso.</div>
+<h1>Puntamento pallone v38</h1>
+<div class="dim" id="status">v38 - Avvio in corso.</div>
 
 <div class="card">
   <div class="row"><button id="startBtn" class="big" style="display:none">Attiva sensori</button></div>
@@ -493,7 +493,7 @@ function initLocation() {
     gpsAltitudeAccuracy=Number.isFinite(pos.coords.altitudeAccuracy)?pos.coords.altitudeAccuracy:null;
     gpsUpdatedAt=pos.timestamp||Date.now();
     // La quota GPS non viene applicata: il datum verticale può differire dalla quota MSL.
-    $("status").textContent="GPS aggiornato · accuratezza dichiarata "+(gpsAccuracy==null?"n/d":"±"+Math.round(gpsAccuracy)+" m");
+    $("status").textContent="GPS aggiornato · accuratezza dichiarata "+(gpsAccuracy==null?"n/d":"±"+Math.round(gpsAccuracy)+" m")+(gpsAccuracy>50?" · ATTENZIONE: precisione bassa, la direzione AR può essere errata":"");
     updateDiagnostics();
     if(Math.abs(oldLat-OBS.lat)>0.00002||Math.abs(oldLon-OBS.lon)>0.00002) refresh();
   },err=>{ $("status").textContent="GPS non disponibile ("+err.message+"): uso ultima posizione valida."; updateDiagnostics(); },
@@ -746,7 +746,7 @@ async function refresh() {
     if (chosen) await fetchSerialTrack(chosen).catch(() => {});
     renderList();
     refreshHistories();
-    $("status").textContent = `v35 - Aggiornato alle ${new Date().toLocaleTimeString("it-IT")} - palloni: ${Object.keys(sondes).length}`;
+    $("status").textContent = `v38 - Aggiornato alle ${new Date().toLocaleTimeString("it-IT")} - palloni: ${Object.keys(sondes).length}`;
     if (chosen) {
       if ($("source").value === "live") refreshForecast(chosen);
       refreshLanding(chosen);
@@ -1249,8 +1249,23 @@ function ensureMap() {
   }).addTo(mapObj);
   mapLayer = L.layerGroup().addTo(mapObj);
 }
+// Nessun pallone selezionato: la mappa mostra il prossimo lancio previsto
+function updateMapNextLaunch() {
+  ensureMap();
+  if (!mapObj || !mapLayer) return;
+  mapLayer.clearLayers();
+  const nl = nextLaunchCache;
+  if (!nl || !nl.pts || !nl.pts.length) return;
+  const line = L.polyline(nl.pts.map(p => [p.lat, p.lon]), { color: COL_NEXT, dashArray: "6 8", weight: 3 }).addTo(mapLayer);
+  const start = nl.pts[0];
+  L.circleMarker([start.lat, start.lon], { radius: 6, color: COL_NEXT, fillOpacity: .6 }).bindTooltip(nl.site).addTo(mapLayer);
+  if (nl.burst) L.circleMarker([nl.burst.lat, nl.burst.lon], { radius: 6, color: COL_BURST, fillOpacity: .6 }).bindTooltip("Scoppio previsto").addTo(mapLayer);
+  if (nl.landing) L.circleMarker([nl.landing.lat, nl.landing.lon], { radius: 6, color: COL_DESC, fillOpacity: .6 }).bindTooltip("Atterraggio previsto").addTo(mapLayer);
+  if (mapFitFor !== "next") { mapObj.fitBounds(line.getBounds(), { padding: [20, 20] }); mapFitFor = "next"; }
+}
 function updateMap() {
-  if (!chosen || $("source").value !== "live") return;
+  if (!chosen) { updateMapNextLaunch(); return; }
+  if ($("source").value !== "live") return;
   ensureMap();
   if (!mapObj) return;
   mapLayer.clearLayers();
@@ -1788,7 +1803,7 @@ function clockAt(ms) { return new Date(ms).toLocaleTimeString("it-IT", { hour: "
 function updateInfo() {
   buildTrail();
   const p = currentPoint();
-  if (!p) { $("balloonInfo").textContent = "Nessun pallone selezionato."; $("infoTable").innerHTML = ""; $("predStatus").textContent = ""; return; }
+  if (!p) { $("balloonInfo").textContent = "Nessun pallone selezionato: mostro il prossimo lancio previsto."; $("infoTable").innerHTML = ""; $("predStatus").textContent = ""; updateMapNextLaunch(); return; }
   const g = aimTo(p.lat, p.lon, p.alt);
   const vNow = vzNow(p);
   const aNow = altNow(p);
