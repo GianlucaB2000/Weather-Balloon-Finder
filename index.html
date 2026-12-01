@@ -274,6 +274,66 @@ let replayStartWall = 0, replayStartTrack = 0, replayRunning = false, replayPaus
 let lastDisplay = 0, lastAltDisplay = 0, markerX = null, markerY = null;
 let sensorsOn = false, quatActive = false, absoluteSeen = false;
 let astroNow = { sun: null, moon: null }, lastAstro = 0;
+// ===== Sito di lancio più vicino (automatico dal GPS) =====
+// Solo siti con coordinate verificate. Galatina ha sostituito Brindisi nel 2021.
+const LAUNCH_SITES = [
+  { name: "Lecce Galatina (WMO 16332)", lat: 40.2385, lon: 18.1377 },
+  { name: "S. Pietro Capofiume (Bologna)", lat: 44.6542, lon: 11.6230 }
+];
+function nearestSite() {
+  let best = null;
+  for (const s of LAUNCH_SITES) {
+    const d = aimTo(s.lat, s.lon, 0).slant / 1000;
+    if (!best || d < best.d) best = { name: s.name, lat: s.lat, lon: s.lon, d };
+  }
+  // Fuori raggio: nessun sito vicino, niente previsione
+  if (best && best.d > MAX_SITE_KM) return null;
+  return best;
+}
+// Prossimo lancio: orari indicati dall'utente, 11 e 23 UTC
+function nextLaunchTime() {
+  const now = new Date();
+  const midnight = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  for (let k = 0; k < 3; k++) {
+    for (const hh of [11, 23]) {
+      const t = midnight + (k * 24 + hh) * 3600e3;
+      if (t > now.getTime()) return t;
+    }
+  }
+  return null;
+}
+const MAX_SITE_KM = 300;
+let nextLaunchCache = null;
+async function refreshNextLaunch() {
+  const site = nearestSite();
+  const t = nextLaunchTime();
+  if (!site || !t) return;
+  if (nextLaunchCache && nextLaunchCache.site === site.name && nextLaunchCache.t === t && nextLaunchCache.err !== "in corso") return;
+  nextLaunchCache = { site: site.name, t, err: "in corso" };
+  try {
+    const params = new URLSearchParams({
+      profile: "standard_profile",
+      launch_datetime: new Date(t).toISOString().replace(/\.\d{3}Z$/, "Z"),
+      launch_latitude: site.lat.toFixed(5),
+      launch_longitude: site.lon.toFixed(5),
+      launch_altitude: "15",
+      ascent_rate: "5.00",
+      burst_altitude: String(BURST_ALT),
+      descent_rate: "5.00"
+    });
+    const r = await fetch(TAWHIRI + "?" + params.toString());
+    const text = await r.text();
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const pts = tawhiriParse(JSON.parse(text));
+    if (!pts.length) throw new Error("nessun punto");
+    const last = pts[pts.length - 1];
+    nextLaunchCache = { site: site.name, t, err: null, landing: { ts: last.ts, lat: last.lat, lon: last.lon } };
+  } catch (e) {
+    nextLaunchCache = { site: site.name, t, err: e.message };
+  }
+  updateInfo();
+}
+
 let fcCache = {};
 const groundCache = {};
 const offsetCache = {};
@@ -1707,6 +1767,12 @@ function updateInfo() {
   const arcs = objD / g.slant * 206265;
 
   const launch = trail && trail.launch;
+  const site = nearestSite();
+  const nl = nextLaunchCache;
+  const siteRow = site ? ["Sito di lancio più vicino", site.name + " · " + site.d.toFixed(0) + " km da te"] : null;
+  const nextRow = nl && nl.landing
+    ? ["Prossimo lancio (previsto)", clockAt(nl.t) + " UTC locale · atterraggio previsto " + clockAt(nl.landing.ts) + " a " + (aimTo(nl.landing.lat, nl.landing.lon, 0).slant / 1000).toFixed(0) + " km da te"]
+    : nl && nl.err && nl.err !== "in corso" ? ["Prossimo lancio (previsto)", "non disponibile: " + nl.err] : null;
   const launchRow = launch
     ? ["Decollo (dai dati)", "alle " + clockAt(launch.ts) + " (" + launch.lat.toFixed(4) + ", " + launch.lon.toFixed(4) + ")"]
     : ["Decollo", "non visibile nei dati ricevuti"];
@@ -1727,6 +1793,8 @@ function updateInfo() {
     ["Movimento", trendTxt + " (" + (vNow >= 0 ? "+" : "") + vNow.toFixed(1) + " m/s, media ultimi 3 min)"],
     ["Direzione di movimento", (p.hd != null ? p.hd.toFixed(0) + "°" : "--") + " (orizzontale " + (p.vh * 3.6).toFixed(1) + " km/h)"],
     launchRow,
+    siteRow,
+    nextRow,
     burstRow,
     landRow,
     corrRow,
@@ -2068,6 +2136,8 @@ updateTimeUI();
 initLocation();
 refresh();
 setInterval(refresh, REFRESH_MS);
+refreshNextLaunch();
+setInterval(refreshNextLaunch, 30 * 60e3);
 requestAnimationFrame(loop);
 
 }); // fine DOMContentLoaded
