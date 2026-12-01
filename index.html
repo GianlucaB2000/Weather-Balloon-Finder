@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Puntamento pallone v9</title>
+<title>Puntamento pallone v10</title>
 <style>
 :root{color-scheme:dark;--bg:#0b1020;--fg:#e8edf7;--dim:#8a94a8;--ok:#3ddc84;--warn:#ffb020;--bad:#ff5a5a;--card:#121a30;--line:#22304f}
 *{box-sizing:border-box}
@@ -25,21 +25,21 @@ pre{white-space:pre-wrap;word-break:break-all;font-size:11px;color:var(--dim);ma
 details summary{cursor:pointer;color:var(--dim);margin:8px 0}
 #ar{position:fixed;inset:0;display:none;background:#000;z-index:10}
 #ar video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-#marker{position:absolute;width:44px;height:44px;margin:-22px 0 0 -22px;border:3px solid var(--ok);border-radius:50%;pointer-events:none;display:none}
+#marker{position:absolute;width:26px;height:26px;margin:-13px 0 0 -13px;border:2px solid var(--ok);border-radius:50%;pointer-events:none;display:none}
 #arrowWrap{position:absolute;left:50%;top:50%;width:0;height:0;pointer-events:none;display:none}
-#arrowInner{position:absolute;left:-10px;top:-92px;width:20px;height:44px}
+#arrowInner{position:absolute;left:-7px;top:-78px;width:14px;height:34px}
 #arrowInner svg{width:100%;height:100%;display:block}
 #centered{position:absolute;left:0;right:0;top:38%;text-align:center;margin-top:-20px;font-size:26px;font-weight:700;color:var(--ok);text-shadow:0 0 8px #000;display:none;pointer-events:none}
-#crosshair{position:absolute;left:50%;top:50%;width:44px;height:44px;margin:-22px 0 0 -22px;border:2px solid rgba(255,255,255,.8);border-radius:50%;pointer-events:none}
-#crosshair .dot{position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;background:#fff;border-radius:50%}
+#crosshair{position:absolute;left:50%;top:50%;width:28px;height:28px;margin:-14px 0 0 -14px;border:1.5px solid rgba(255,255,255,.8);border-radius:50%;pointer-events:none}
+#crosshair .dot{position:absolute;left:50%;top:50%;width:3px;height:3px;margin:-1.5px 0 0 -1.5px;background:#fff;border-radius:50%}
 #crosshair .tick{position:absolute;background:rgba(255,255,255,.8)}
-#crosshair .t{left:50%;top:-14px;width:1px;height:10px}
-#crosshair .b{left:50%;bottom:-14px;width:1px;height:10px}
-#crosshair .l{top:50%;left:-14px;height:1px;width:10px}
-#crosshair .r{top:50%;right:-14px;height:1px;width:10px}
-#distLabel{position:absolute;left:50%;top:calc(50% + 32px);transform:translateX(-50%);font-size:14px;font-weight:700;color:#fff;text-shadow:0 0 6px #000;pointer-events:none}
-.astro{position:absolute;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;pointer-events:none;display:none}
-.astro::after{content:attr(data-label);position:absolute;top:34px;left:50%;transform:translateX(-50%);white-space:nowrap;font-size:12px;font-weight:700;color:#fff;text-shadow:0 0 4px #000}
+#crosshair .t{left:50%;top:-10px;width:1px;height:7px}
+#crosshair .b{left:50%;bottom:-10px;width:1px;height:7px}
+#crosshair .l{top:50%;left:-10px;height:1px;width:7px}
+#crosshair .r{top:50%;right:-10px;height:1px;width:7px}
+#distLabel{position:absolute;left:50%;top:calc(50% + 20px);transform:translateX(-50%);font-size:13px;font-weight:700;color:#fff;text-shadow:0 0 6px #000;pointer-events:none}
+.astro{position:absolute;width:24px;height:24px;margin:-12px 0 0 -12px;border-radius:50%;pointer-events:none;display:none}
+.astro::after{content:attr(data-label);position:absolute;top:28px;left:50%;transform:translateX(-50%);white-space:nowrap;font-size:11px;font-weight:700;color:#fff;text-shadow:0 0 4px #000}
 #sunMark{border:2px solid #ffd54a;background:rgba(255,213,74,.25)}
 #moonMark{border:2px solid #e0e6ff;background:rgba(224,230,255,.2)}
 #arClose{position:absolute;top:env(safe-area-inset-top,0px);right:8px;margin-top:8px;background:rgba(18,26,48,.9)}
@@ -53,8 +53,8 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
 </head>
 <body>
 
-<h1>Puntamento pallone v9</h1>
-<div class="dim" id="status">v9 - Avvio in corso.</div>
+<h1>Puntamento pallone v10</h1>
+<div class="dim" id="status">v10 - Avvio in corso.</div>
 
 <div class="card">
   <div class="row"><button id="startBtn" class="big" style="display:none">Attiva sensori</button></div>
@@ -133,7 +133,7 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
   <div id="sunMark" class="astro" data-label="SOLE"></div>
   <div id="moonMark" class="astro" data-label="LUNA"></div>
   <div id="arrowWrap"><div id="arrowInner">
-    <svg viewBox="0 0 20 44"><polygon points="10,0 20,16 13,16 13,44 7,44 7,16 0,16" fill="#ffb020" stroke="#000" stroke-width="1"/></svg>
+    <svg viewBox="0 0 14 34"><polygon points="7,0 14,12 9,12 9,34 5,34 5,12 0,12" fill="#ffb020" stroke="#000" stroke-width="0.8"/></svg>
   </div></div>
   <div id="centered">CENTRATO</div>
   <button id="arClose">Chiudi</button>
@@ -164,7 +164,7 @@ const PRED_MS = 5 * 60 * 1000;
 const R = 6371000;
 const BURST_ALT = 32000;
 const SCALE_H = 8500;
-const HFOV = 65, VFOV = 48;
+const HFOV = 65;                    // campo visivo orizzontale approssimato (gradi)
 const DEADZONE = 0.3;
 const CENTER_DEG = 3;
 const FRESH_MS = 3 * 3600 * 1000;
@@ -249,12 +249,17 @@ function aimTo(lat, lon, alt) {
   return { az, el, slant };
 }
 
-// Proiezione prospettica: angoli di scarto -> pixel sullo schermo
+// Proiezione isotropa: stessa scala in orizzontale e verticale, così cerchio e freccia coincidono.
+// Gli angoli sono limitati a ±80° per evitare valori infiniti.
 function projXY(dAz, dEl) {
   const W = window.innerWidth, H = window.innerHeight;
-  const fx = (W / 2) / Math.tan(rad(HFOV / 2));
-  const fy = (H / 2) / Math.tan(rad(VFOV / 2));
-  return { x: W / 2 + fx * Math.tan(rad(dAz)), y: H / 2 - fy * Math.tan(rad(dEl)) };
+  const f = (W / 2) / Math.tan(rad(HFOV / 2));
+  const a = Math.max(-80, Math.min(80, dAz)), e = Math.max(-80, Math.min(80, dEl));
+  return { x: W / 2 + f * Math.tan(rad(a)), y: H / 2 - f * Math.tan(rad(e)) };
+}
+function onScreenPt(p) {
+  const W = window.innerWidth, H = window.innerHeight;
+  return p.x >= 0 && p.x <= W && p.y >= 0 && p.y <= H;
 }
 
 // ===== Audio =====
@@ -262,8 +267,11 @@ function ensureAudio() {
   if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
   if (audioCtx.state === "suspended") audioCtx.resume();
 }
+// Il browser sospende l'audio: basta un tocco qualsiasi per riattivarlo
+document.addEventListener("pointerdown", ensureAudio, true);
+function audioReady() { return audioCtx && audioCtx.state === "running"; }
 function bip(freq, dur, vol) {
-  if (!audioCtx || audioCtx.state !== "running") return;
+  if (!audioReady()) return;
   const o = audioCtx.createOscillator(), g = audioCtx.createGain();
   const t = audioCtx.currentTime;
   o.type = "sine";
@@ -300,7 +308,7 @@ async function startSensors() {
   }
   window.addEventListener("deviceorientationabsolute", e => { absoluteSeen = true; if (!quatActive) onOrientation(e); }, true);
   window.addEventListener("deviceorientation", e => { if (!absoluteSeen && !quatActive) onOrientation(e); }, true);
-  $("status").textContent = "v9 - Sensori attivi: sensore " + sensorName + ".";
+  $("status").textContent = "v10 - Sensori attivi: sensore " + sensorName + ".";
   return true;
 }
 document.addEventListener("pointerdown", async function firstTouch() {
@@ -341,7 +349,7 @@ async function refresh() {
       sondes[serial] = pts[pts.length - 1];
     }
     renderList();
-    $("status").textContent = `v9 - Aggiornato alle ${new Date().toLocaleTimeString("it-IT")} - palloni: ${Object.keys(sondes).length}`;
+    $("status").textContent = `v10 - Aggiornato alle ${new Date().toLocaleTimeString("it-IT")} - palloni: ${Object.keys(sondes).length}`;
     if (chosen && $("source").value === "live") refreshPrediction(chosen);
   } catch (err) {
     $("status").textContent = "Errore dati: " + err.message;
@@ -349,7 +357,6 @@ async function refresh() {
 }
 
 // ===== Dati SondeHub: previsione di atterraggio =====
-// Legge la traiettoria prevista: prende l'ultimo punto dell'ultima fase.
 function parseLanding(j, serial) {
   let obj = null;
   if (Array.isArray(j)) obj = j[0];
@@ -540,9 +547,8 @@ function updateInfo() {
   const ageMin = (Date.now() - p.ts) / 60000;
   const stale = ageMin > 10 && $("source").value === "live";
 
-  // Atterraggio: prima la previsione di SondeHub, altrimenti stima locale
   const pred = $("source").value === "live" ? predCache[chosen] : null;
-  let timeRow, predLine;
+  let timeRow;
   if (p.vz > 0.1 && p.alt < BURST_ALT) {
     const mins = (BURST_ALT - p.alt) / p.vz / 60;
     timeRow = ["Scoppio stimato", clockAt(p.ts + mins * 60000) + " (scoppio a " + BURST_ALT / 1000 + " km)"];
@@ -559,13 +565,12 @@ function updateInfo() {
       timeRow = ["Tempo stimato", "non stimabile"];
     }
   }
+  let predLine = "";
   if (pred) {
     predLine = pred.landing ? "Previsione SondeHub aggiornata alle " + clockAt(pred.t)
       : "Previsione SondeHub non disponibile (" + (pred.err || "nessun dato") + "): mostro la stima locale.";
   } else if ($("source").value === "live") {
     predLine = "Previsione SondeHub: in caricamento...";
-  } else {
-    predLine = "";
   }
   $("predStatus").textContent = predLine;
 
@@ -604,7 +609,12 @@ $("calReset").onclick = () => { sinSum = cosSum = calCount = 0; saveCal(); showC
 
 // ===== Suono: bip più veloci avvicinandosi, silenzio al centro =====
 function soundFor(err) {
-  if (!pointing || !audioCtx || audioCtx.state !== "running" || err == null) {
+  if (!pointing || err == null) {
+    if (beepTimer) { clearTimeout(beepTimer); beepTimer = null; }
+    return;
+  }
+  if (!audioReady()) {
+    $("arHint").textContent = "Suono silenzioso: tocca lo schermo una volta";
     if (beepTimer) { clearTimeout(beepTimer); beepTimer = null; }
     return;
   }
@@ -621,14 +631,13 @@ function soundFor(err) {
 $("testSound").onclick = () => {
   ensureAudio();
   setTimeout(() => { bip(880, 0.15, 0.2); setTimeout(() => bip(1320, 0.15, 0.2), 200); }, 100);
-  $("status").textContent = audioCtx.state === "running" ? "Suono attivo" : "Suono bloccato dal browser: tocca di nuovo Test suono";
+  $("status").textContent = audioReady() ? "Suono attivo" : "Suono bloccato dal browser: tocca di nuovo Test suono";
 };
 
 // ===== Puntamento =====
 function placeAstro(el, dAz, dEl) {
-  const onScreen = Math.abs(dAz) < HFOV / 2 && Math.abs(dEl) < VFOV / 2;
-  if (!onScreen) { el.style.display = "none"; return; }
   const p = projXY(dAz, dEl);
+  if (!onScreenPt(p)) { el.style.display = "none"; return; }
   el.style.display = "block";
   el.style.left = p.x + "px";
   el.style.top = p.y + "px";
@@ -673,13 +682,14 @@ function loop() {
     $("distLabel").textContent = err.toFixed(1) + "°";
   }
 
-  // Freccia: ruota attorno al mirino e punta nella direzione angolare reale del pallone
+  // Freccia: stessa proiezione del cerchio, quindi punta esattamente dove sta il cerchio
   const arrow = $("arrowWrap");
   if (centered) {
     arrow.style.display = "none";
   } else {
-    // Angolo sullo schermo: 0 = in alto, positivo = verso destra (in senso orario)
-    const theta = deg(Math.atan2(dAz * Math.cos(rad(el)), dEl));
+    const W = window.innerWidth, H = window.innerHeight;
+    const pt = projXY(dAz, dEl);
+    const theta = deg(Math.atan2(pt.x - W / 2, -(pt.y - H / 2)));
     arrow.style.display = "block";
     arrow.style.transform = `rotate(${theta}deg)`;
   }
@@ -687,9 +697,10 @@ function loop() {
 
   // Cerchio del pallone
   const m = $("marker");
-  if (inAR && Math.abs(dAz) < HFOV / 2 && Math.abs(dEl) < VFOV / 2) {
-    const pt = projXY(dAz, dEl);
-    if (markerX == null || Math.hypot(pt.x - markerX, pt.y - markerY) > DEADZONE * (window.innerWidth / HFOV)) {
+  const pt = projXY(dAz, dEl);
+  if (inAR && onScreenPt(pt)) {
+    const W = window.innerWidth;
+    if (markerX == null || Math.hypot(pt.x - markerX, pt.y - markerY) > DEADZONE * (W / HFOV)) {
       markerX = pt.x; markerY = pt.y;
     }
     m.style.display = "block";
