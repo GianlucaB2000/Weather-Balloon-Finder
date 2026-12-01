@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Puntamento pallone v13</title>
+<title>Puntamento pallone v14</title>
 <style>
 :root{color-scheme:dark;--bg:#0b1020;--fg:#e8edf7;--dim:#8a94a8;--ok:#3ddc84;--warn:#ffb020;--bad:#ff5a5a;--card:#121a30;--line:#22304f}
 *{box-sizing:border-box}
@@ -42,21 +42,25 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
 .astro::after{content:attr(data-label);position:absolute;top:28px;left:50%;transform:translateX(-50%);white-space:nowrap;font-size:11px;font-weight:700;color:#fff;text-shadow:0 0 4px #000}
 #sunMark{border:2px solid #ffd54a;background:rgba(255,213,74,.25)}
 #moonMark{border:2px solid #e0e6ff;background:rgba(224,230,255,.2)}
-#arClose{position:absolute;top:env(safe-area-inset-top,0px);right:8px;margin-top:8px;background:rgba(18,26,48,.9)}
+#arClose{position:absolute;top:calc(env(safe-area-inset-top,0px) + 8px);right:8px;background:rgba(18,26,48,.9)}
 #calSunBtn,#calMoonBtn{position:absolute;left:8px;background:rgba(18,26,48,.9);display:none}
-#calSunBtn{top:calc(env(safe-area-inset-top,0px) + 8px)}
-#calMoonBtn{top:calc(env(safe-area-inset-top,0px) + 56px)}
-#arHud{position:absolute;left:0;right:0;bottom:0;padding:12px;background:rgba(0,0,0,.65);color:#fff}
-#legend{font-size:12px;color:#ccd;margin:4px 0}
-#offHint{font-size:14px;color:#ff9be8;font-weight:700;min-height:18px}
-#pointBtn{width:100%;padding:22px;font-size:18px;background:#1d3a2a;border-color:var(--ok);user-select:none;-webkit-user-select:none}
+#calSunBtn{bottom:calc(env(safe-area-inset-bottom,0px) + 80px)}
+#calMoonBtn{bottom:calc(env(safe-area-inset-bottom,0px) + 128px)}
+#arTop{position:absolute;top:calc(env(safe-area-inset-top,0px) + 8px);left:8px;right:110px;background:rgba(0,0,0,.55);color:#fff;padding:6px 10px;border-radius:10px;font-size:14px;line-height:1.5}
+#arTop b{font-size:17px}
+#offHint{font-size:13px;color:#ff9be8;font-weight:700;min-height:16px}
+#arWarn{position:absolute;top:calc(env(safe-area-inset-top,0px) + 92px);left:8px;right:8px;background:rgba(58,42,16,.85);border:1px solid var(--warn);color:#ffd27a;border-radius:10px;padding:6px 10px;font-size:13px}
+#legend{position:absolute;left:8px;right:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 72px);background:rgba(0,0,0,.6);color:#ddd;font-size:12px;padding:6px 10px;border-radius:10px}
+#arBottom{position:absolute;left:8px;right:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 12px);display:flex;gap:8px}
+#pointBtn{flex:1;padding:14px;font-size:16px;background:#1d3a2a;border-color:var(--ok);user-select:none;-webkit-user-select:none}
 #pointBtn.active{background:var(--ok);color:#000}
+#legendBtn{background:rgba(18,26,48,.9)}
 </style>
 </head>
 <body>
 
-<h1>Puntamento pallone v13</h1>
-<div class="dim" id="status">v13 - Avvio in corso.</div>
+<h1>Puntamento pallone v14</h1>
+<div class="dim" id="status">v14 - Avvio in corso.</div>
 
 <div class="card">
   <div class="row"><button id="startBtn" class="big" style="display:none">Attiva sensori</button></div>
@@ -110,7 +114,7 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
 
 <div class="card">
   <div class="row"><b>Correzione con Sole o Luna</b></div>
-  <div class="dim">Apri la vista AR. Il disco giallo (Sole) o bianco (Luna) compare nella posizione prevista, solo se è sopra l'orizzonte. Centralo nel mirino e premi il pulsante "Calibra su Sole" o "Calibra su Luna" che appare in alto a sinistra. Il Sole: mai guardarlo direttamente né attraverso la camera senza filtro solare certificato.</div>
+  <div class="dim">Apri la vista AR. Il disco giallo (Sole) o bianco (Luna) compare nella posizione prevista, solo se è sopra l'orizzonte. Centralo nel mirino e premi il pulsante "Calibra su Sole" o "Calibra su Luna" che appare in basso a sinistra. Il Sole: mai guardarlo direttamente né attraverso la camera senza filtro solare certificato.</div>
   <div class="row"><button id="calReset">Azzera correzione</button></div>
   <div class="dim" id="calInfo">Correzione: non fatta</div>
 </div>
@@ -142,20 +146,16 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
   <button id="arClose">Chiudi</button>
   <button id="calSunBtn">Calibra su Sole</button>
   <button id="calMoonBtn">Calibra su Luna</button>
-  <div id="arHud">
-    <div id="arWarn" class="warnbox" style="display:none">Bussola non calibrata: la direzione può essere sbagliata di decine di gradi.</div>
-    <div class="row" style="justify-content:space-between">
-      <div><div class="dim" style="color:#bbb">Scarto</div><div class="big-num" id="arDelta">--</div></div>
-      <div><div class="dim" style="color:#bbb">Distanza</div><div class="big-num" id="arDist">--</div></div>
-    </div>
-    <div class="row" style="justify-content:space-between">
-      <div><div class="dim" style="color:#bbb">Quota adesso</div><div class="big-num" id="arAlt" style="font-size:22px">--</div></div>
-      <div><div class="dim" style="color:#bbb">Movimento</div><div class="big-num" id="arVz" style="font-size:18px">--</div></div>
-    </div>
-    <div class="dim" id="arHint" style="color:#ddd">--</div>
+  <div id="arTop">
+    <div><b id="arDist">--</b> · quota <b id="arAlt">--</b> · <span id="arVz">--</span></div>
+    <div><span id="arDelta">--</span> · <span id="arHint">--</span></div>
     <div id="offHint"></div>
-    <div id="legend">Bianco: percorso fatto · Blu tratteggiato: salita prevista · Arancio tratteggiato: discesa prevista · Rosa: scoppio</div>
-    <button id="pointBtn">Suono: ON (tocca per spegnere)</button>
+  </div>
+  <div id="arWarn" style="display:none">Bussola non calibrata: direzione incerta</div>
+  <div id="legend" style="display:none">Bianco: percorso fatto · Blu tratteggiato: salita prevista · Arancio tratteggiato: discesa prevista · Rosa: scoppio</div>
+  <div id="arBottom">
+    <button id="pointBtn">Suono: ON</button>
+    <button id="legendBtn">Legenda</button>
   </div>
 </div>
 
@@ -171,6 +171,7 @@ const SH = "https://api.v2.sondehub.org/sondes/telemetry";
 const SH_PRED = "https://api.v2.sondehub.org/predictions";
 const REFRESH_MS = 20000;
 const PRED_MS = 5 * 60 * 1000;
+const PRED_MIN_PTS = 5;             // sotto questo numero la previsione non è considerata valida
 const R = 6371000;
 const BURST_ALT = 32000;            // usato solo se manca la previsione
 const SCALE_H = 8500;
@@ -180,6 +181,8 @@ const CENTER_DEG = 3;
 const FRESH_MS = 3 * 3600 * 1000;
 const COL_PAST = "#ffffff", COL_ASC = "#4da3ff", COL_DESC = "#ff8c1a", COL_BURST = "#ff4fd8";
 const MAX_PAST_PTS = 3000, MAX_PRED_PTS = 1000;
+// Dimensioni: palloncino 1,5 m a terra, 6,5 m a 32 km; paracadute 55 cm (diametro, da confermare)
+const BAL_D0 = 1.5, BAL_D_TOP = 6.5, BAL_Z_TOP = 32000, CHUTE_D = 0.55;
 
 // ===== Stato =====
 let fAzX = 0, fAzY = 0, fEl = null, fVel = 0;
@@ -219,14 +222,14 @@ showCal();
 
 // ===== Posizione GPS =====
 function initLocation() {
-  if (!navigator.geolocation) { $("status").textContent = "v13 - GPS non disponibile, uso Casarano."; return; }
+  if (!navigator.geolocation) { $("status").textContent = "v14 - GPS non disponibile, uso Casarano."; return; }
   navigator.geolocation.getCurrentPosition(pos => {
     OBS.lat = pos.coords.latitude;
     OBS.lon = pos.coords.longitude;
-    $("status").textContent = `v13 - Posizione GPS: ${OBS.lat.toFixed(4)}, ${OBS.lon.toFixed(4)}`;
+    $("status").textContent = `v14 - Posizione GPS: ${OBS.lat.toFixed(4)}, ${OBS.lon.toFixed(4)}`;
     refresh();
   }, () => {
-    $("status").textContent = "v13 - Posizione non concessa, uso Casarano.";
+    $("status").textContent = "v14 - Posizione non concessa, uso Casarano.";
   }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 600000 });
 }
 
@@ -349,7 +352,7 @@ async function startSensors() {
   }
   window.addEventListener("deviceorientationabsolute", e => { absoluteSeen = true; if (!quatActive) onOrientation(e); }, true);
   window.addEventListener("deviceorientation", e => { if (!absoluteSeen && !quatActive) onOrientation(e); }, true);
-  $("status").textContent = "v13 - Sensori attivi: sensore " + sensorName + ".";
+  $("status").textContent = "v14 - Sensori attivi: sensore " + sensorName + ".";
   return true;
 }
 document.addEventListener("pointerdown", async function firstTouch() {
@@ -360,14 +363,6 @@ document.addEventListener("pointerdown", async function firstTouch() {
 startSensors();
 
 // ===== Dati SondeHub: posizioni =====
-async function fetchTelemetry(params) {
-  const url = SH + "?" + new URLSearchParams(params).toString();
-  const r = await fetch(url);
-  const text = await r.text();
-  $("debug").textContent = `HTTP ${r.status} - ${url}\n` + text.slice(0, 400);
-  if (!r.ok) throw new Error("HTTP " + r.status);
-  return JSON.parse(text);
-}
 function toPoints(serialData) {
   const pts = [];
   for (const k of Object.keys(serialData || {})) {
@@ -379,18 +374,42 @@ function toPoints(serialData) {
   }
   return pts.sort((a, b) => a.ts - b.ts);
 }
+// Unisce nuovi punti a quelli già ricevuti, senza duplicati
+function mergeTrack(serial, pts) {
+  const byTs = new Map();
+  for (const q of (tracks[serial] || [])) byTs.set(q.ts, q);
+  for (const q of pts) byTs.set(q.ts, q);
+  tracks[serial] = [...byTs.values()].sort((a, b) => a.ts - b.ts);
+  const last = tracks[serial][tracks[serial].length - 1];
+  if (last && (!sondes[serial] || last.ts >= sondes[serial].ts)) sondes[serial] = last;
+}
+async function fetchTelemetry(params) {
+  const url = SH + "?" + new URLSearchParams(params).toString();
+  const r = await fetch(url);
+  const text = await r.text();
+  $("debug").textContent = `HTTP ${r.status} - ${url}\n` + text.slice(0, 300);
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  return JSON.parse(text);
+}
+// Dati del solo pallone scelto: spero che il server ne mandi più punti della richiesta generale
+async function fetchSerialTrack(serial) {
+  const j = await fetchTelemetry({ serial, duration: "12h" });
+  const block = j[serial] ?? Object.values(j)[0] ?? {};
+  const pts = toPoints(block);
+  if (pts.length) mergeTrack(serial, pts);
+  $("debug").textContent += `\nPunti ricevuti per ${serial}: ${pts.length}`;
+}
 async function refresh() {
   try {
     const data = await fetchTelemetry({ duration: "12h" });
     sondes = {};
     for (const serial of Object.keys(data)) {
       const pts = toPoints(data[serial]);
-      if (!pts.length) continue;
-      tracks[serial] = pts;
-      sondes[serial] = pts[pts.length - 1];
+      if (pts.length) mergeTrack(serial, pts);
     }
+    if (chosen) await fetchSerialTrack(chosen).catch(() => {});
     renderList();
-    $("status").textContent = `v13 - Aggiornato alle ${new Date().toLocaleTimeString("it-IT")} - palloni: ${Object.keys(sondes).length}`;
+    $("status").textContent = `v14 - Aggiornato alle ${new Date().toLocaleTimeString("it-IT")} - palloni: ${Object.keys(sondes).length}`;
     if (chosen) {
       if ($("source").value === "live") refreshPrediction(chosen);
       buildTrail();
@@ -402,18 +421,28 @@ async function refresh() {
 }
 
 // ===== Dati SondeHub: previsione =====
-// Cerca ovunque nella risposta gli oggetti che hanno orario, latitudine, longitudine e quota,
-// così non dipende da come SondeHub annida i dati.
+// Cerca ovunque nella risposta i punti previsti. Accetta sia liste di oggetti con la data dentro,
+// sia oggetti in cui la chiave è la data.
 function isPointRecord(o) {
   if (!o || typeof o !== "object" || Array.isArray(o)) return false;
   const dt = o.datetime ?? o.time ?? o.timestamp;
   const lat = o.latitude ?? o.lat, lon = o.longitude ?? o.lon;
   return dt != null && typeof lat === "number" && typeof lon === "number";
 }
+function looksLikeDate(k) { return /\d{4}-\d{2}-\d{2}/.test(k); }
 function collectPoints(node, out) {
-  if (Array.isArray(node)) { for (const x of node) collectPoints(x, out); }
-  else if (isPointRecord(node)) out.push(node);
-  else if (node && typeof node === "object") { for (const k of Object.keys(node)) collectPoints(node[k], out); }
+  if (Array.isArray(node)) { for (const x of node) collectPoints(x, out); return; }
+  if (isPointRecord(node)) { out.push(node); return; }
+  if (node && typeof node === "object") {
+    for (const k of Object.keys(node)) {
+      const v = node[k];
+      if (looksLikeDate(k) && v && typeof v === "object" && typeof (v.latitude ?? v.lat) === "number") {
+        out.push({ ...v, datetime: k });
+      } else {
+        collectPoints(v, out);
+      }
+    }
+  }
 }
 function predPointsFrom(j) {
   const raw = [];
@@ -434,7 +463,7 @@ function predPointsFrom(j) {
 async function refreshPrediction(serial) {
   const c = predCache[serial];
   if (c && Date.now() - c.t < PRED_MS) return;
-  predCache[serial] = { t: Date.now(), pts: null, err: "in corso" };
+  predCache[serial] = { t: Date.now(), pts: null, n: 0, err: "in corso" };
   try {
     const url = SH_PRED + "?vehicles=" + encodeURIComponent(serial);
     const r = await fetch(url);
@@ -442,9 +471,11 @@ async function refreshPrediction(serial) {
     const pts = predPointsFrom(JSON.parse(text));
     $("debugPred").textContent = `HTTP ${r.status} - punti letti: ${pts.length}\n` + url + "\n" + text.slice(0, 400);
     if (!r.ok) throw new Error("HTTP " + r.status);
-    predCache[serial] = { t: Date.now(), pts, err: pts.length ? null : "formato non riconosciuto" };
+    const ok = pts.length >= PRED_MIN_PTS;
+    predCache[serial] = { t: Date.now(), pts: ok ? pts : null, n: pts.length,
+                          err: ok ? null : "solo " + pts.length + " punti letti" };
   } catch (e) {
-    predCache[serial] = { t: Date.now(), pts: null, err: e.message };
+    predCache[serial] = { t: Date.now(), pts: null, n: 0, err: e.message };
   }
   if (chosen === serial) { buildTrail(); updateInfo(); }
 }
@@ -480,6 +511,7 @@ function chooseBalloon(serial) {
   if ($("source").value === "live") refreshPrediction(serial);
   buildTrail();
   updateInfo();
+  fetchSerialTrack(serial).then(() => { buildTrail(); updateInfo(); }).catch(() => {});
 }
 
 // ===== Replay =====
@@ -623,10 +655,10 @@ function buildTrail() {
   let maxQ = null;
   for (const q of tr) if (!maxQ || q.alt > maxQ.alt) maxQ = q;
 
-  const t = { past: thin(past, MAX_PAST_PTS), ascent: [], descent: [], burst: null, landing: null, nPast: tr.length };
+  const t = { past: thin(past, MAX_PAST_PTS), ascent: [], descent: [], burst: null, landing: null, nPast: tr.length, nPred: 0 };
 
   const pred = live ? predCache[chosen] : null;
-  if (pred && pred.pts && pred.pts.length) {
+  if (pred && pred.pts && pred.pts.length >= PRED_MIN_PTS) {
     const pts = pred.pts;
     let bi = 0;
     for (let i = 1; i < pts.length; i++) if (pts[i].alt > pts[bi].alt) bi = i;
@@ -724,7 +756,12 @@ function balloonPhase(p) {
   const sepDeg = deg(Math.acos(Math.max(-1, Math.min(1, cosSep))));
   return Math.round((1 + Math.cos(rad(180 - sepDeg))) / 2 * 100);
 }
-// Tempo di discesa dalla quota attuale, con l'aria più densa in basso (la discesa rallenta)
+// Diametro del palloncino: il gas si espande quando la pressione cala (curva esponenziale tra le tue due misure)
+function balloonDiameter(alt) {
+  const k = Math.log(BAL_D_TOP / BAL_D0) / BAL_Z_TOP;
+  return BAL_D0 * Math.exp(k * Math.max(0, alt));
+}
+// Tempo di discesa dalla quota attuale: l'aria più densa in basso rallenta la caduta
 function descentMinutes(alt, vz) {
   const k = 2 * SCALE_H;
   return k * (Math.exp(Math.max(0, alt) / k) - 1) / Math.abs(vz) / 60;
@@ -745,7 +782,6 @@ function updateInfo() {
   const p = currentPoint();
   if (!p) { $("balloonInfo").textContent = "Nessun pallone selezionato."; $("infoTable").innerHTML = ""; $("predStatus").textContent = ""; return; }
   const g = aimTo(p.lat, p.lon, p.alt);
-  const apparentArcsec = (2 / g.slant) * 180 / Math.PI * 3600;
   const vNow = vzNow(p);
   const aNow = altNow(p);
   const motion = vNow > 0.3 ? "in salita" : vNow < -0.3 ? "in discesa" : "stabile";
@@ -753,6 +789,7 @@ function updateInfo() {
   const live = $("source").value === "live";
   const stale = ageMin > 10 && live;
   const pred = live ? predCache[chosen] : null;
+  const hasPred = pred && pred.pts && pred.pts.length >= PRED_MIN_PTS;
 
   // Scoppio
   let burstRow;
@@ -763,14 +800,14 @@ function updateInfo() {
     burstRow = ["Scoppio", "avvenuto alle " + clockAt(b.ts) + ", quota max " + (b.alt / 1000).toFixed(1) + " km (dato reale)"];
   } else if (vNow > 0.3 && aNow < BURST_ALT) {
     const mins = (BURST_ALT - aNow) / vNow / 60;
-    burstRow = ["Scoppio stimato (modello)", clockAt(Math.max(p.ts, Date.now()) + mins * 60000) + " a " + BURST_ALT / 1000 + " km (stima, senza previsione)"];
+    burstRow = ["Scoppio stimato (modello)", clockAt(Math.max(p.ts, Date.now()) + mins * 60000) + " a " + BURST_ALT / 1000 + " km (stima)"];
   } else {
     burstRow = ["Scoppio", "non previsto"];
   }
 
-  // Atterraggio: previsione SondeHub se c'è, altrimenti calcolo locale da adesso
+  // Atterraggio: previsione SondeHub se è valida, altrimenti calcolo locale da adesso
   let landRow;
-  if (pred && pred.pts && pred.pts.length) {
+  if (hasPred) {
     const L = pred.pts[pred.pts.length - 1];
     const dk = (aimTo(L.lat, L.lon, 0).slant / 1000).toFixed(1);
     landRow = ["Atterraggio previsto (SondeHub)", clockAt(L.ts) + " - a " + dk + " km da te"];
@@ -779,13 +816,19 @@ function updateInfo() {
     landRow = loc ? ["Atterraggio stimato (locale)", clockAt(loc.ts) + " (ricalcolato adesso)"] : ["Atterraggio", "non stimabile"];
   }
 
+  // Oggetto visto: palloncino in salita, paracadute in discesa
+  const descending = vNow < -0.3;
+  const objD = descending ? CHUTE_D : balloonDiameter(aNow);
+  const objName = descending ? "paracadute" : "palloncino";
+  const arcs = objD / g.slant * 206265;
+
   let predLine = "";
-  if (live && (!pred || (pred.pts === null && pred.err === "in corso"))) {
+  if (live && (!pred || pred.err === "in corso")) {
     predLine = "Previsione SondeHub: in caricamento...";
-  } else if (pred && pred.pts && pred.pts.length) {
+  } else if (hasPred) {
     predLine = "Previsione SondeHub: " + pred.pts.length + " punti, aggiornata alle " + clockAt(pred.t);
   } else if (pred) {
-    predLine = "Previsione SondeHub non disponibile (" + (pred.err || "nessun dato") + "): mostro la stima locale.";
+    predLine = "Previsione SondeHub non usabile (" + (pred.err || "nessun dato") + "): mostro la stima locale.";
   }
   $("predStatus").textContent = predLine;
 
@@ -800,8 +843,8 @@ function updateInfo() {
     ["Direzione di movimento", (p.hd != null ? p.hd.toFixed(0) + "°" : "--") + " (orizzontale " + (p.vh * 3.6).toFixed(1) + " km/h)"],
     burstRow,
     landRow,
-    ["Punti dati ricevuti", (trail && trail.nPast != null ? trail.nPast : "--") + " (passati)" + (trail && trail.nPred ? ", " + trail.nPred + " previsti" : "")],
-    ["Dimensione apparente", apparentArcsec.toFixed(1) + " arcsec"],
+    ["Oggetto visto", objName + ", " + objD.toFixed(2) + " m di diametro (" + arcs.toFixed(1) + " arcsec)"],
+    ["Punti dati ricevuti", (trail ? trail.nPast : 0) + " (passati)" + (trail && trail.nPred ? ", " + trail.nPred + " previsti" : "")],
     ["Fase del pallone (dal Sole)", balloonPhase(p) + "% illuminata"],
     ["Distanza", (g.slant / 1000).toFixed(1) + " km"],
   ].map(([k, v]) => `<tr><td class="dim">${k}</td><td>${v}</td></tr>`).join("");
@@ -869,7 +912,7 @@ function updateAltHud(p) {
   $("arAlt").textContent = (a / 1000).toFixed(2) + " km";
   const arrow = v > 0.3 ? "↑ sale " : v < -0.3 ? "↓ scende " : "stabile ";
   $("arVz").textContent = arrow + (v >= 0 ? "+" : "") + v.toFixed(1) + " m/s";
-  $("arVz").className = "big-num " + (v > 0.3 ? "ok" : v < -0.3 ? "warn" : "");
+  $("arVz").className = v > 0.3 ? "ok" : v < -0.3 ? "warn" : "";
 }
 function loop() {
   requestAnimationFrame(loop);
@@ -913,8 +956,8 @@ function loop() {
 
   if (perf - lastDisplay > 250) {
     lastDisplay = perf;
-    $("arDelta").textContent = (dAz >= 0 ? "dx " : "sx ") + Math.abs(dAz).toFixed(1) + "°  " + (dEl >= 0 ? "su " : "giù ") + Math.abs(dEl).toFixed(1) + "°";
-    $("arDelta").className = "big-num " + (centered ? "ok" : err < 10 ? "warn" : "bad");
+    $("arDelta").textContent = (dAz >= 0 ? "dx " : "sx ") + Math.abs(dAz).toFixed(1) + "° " + (dEl >= 0 ? "su " : "giù ") + Math.abs(dEl).toFixed(1) + "°";
+    $("arDelta").className = centered ? "ok" : err < 10 ? "warn" : "bad";
     $("arDist").textContent = (g.slant / 1000).toFixed(1) + " km";
     $("arHint").textContent = centered ? "Centrato" : "Gira il telefono verso il pallone";
     $("distLabel").textContent = err.toFixed(1) + "°";
@@ -969,7 +1012,7 @@ function loop() {
 function setPointing(on) {
   pointing = on;
   $("pointBtn").classList.toggle("active", on);
-  $("pointBtn").textContent = on ? "Suono: ON (tocca per spegnere)" : "Suono: OFF (tocca per attivare)";
+  $("pointBtn").textContent = on ? "Suono: ON" : "Suono: OFF";
 }
 async function openAR() {
   ensureAudio();
@@ -998,6 +1041,10 @@ function closeAR() {
 $("pointBtn").addEventListener("click", () => {
   setPointing(!pointing);
   if (pointing) ensureAudio();
+});
+$("legendBtn").addEventListener("click", () => {
+  const l = $("legend");
+  l.style.display = l.style.display === "none" ? "block" : "none";
 });
 
 $("startBtn").onclick = startSensors;
