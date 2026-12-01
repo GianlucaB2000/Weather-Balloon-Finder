@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Puntamento pallone v27</title>
+<title>Puntamento pallone v28</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
@@ -71,8 +71,8 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
 </head>
 <body>
 
-<h1>Puntamento pallone v27</h1>
-<div class="dim" id="status">v27 - Avvio in corso.</div>
+<h1>Puntamento pallone v28</h1>
+<div class="dim" id="status">v28 - Avvio in corso.</div>
 
 <div class="card">
   <div class="row"><button id="startBtn" class="big" style="display:none">Attiva sensori</button></div>
@@ -101,6 +101,12 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
   <table style="margin-top:8px"><tbody id="infoTable"></tbody></table>
   <div class="dim" id="predStatus" style="margin-top:6px"></div>
   <div id="map"></div>
+  <div class="row">
+    <button id="searchStartBtn" disabled>Avvia ricerca a piedi</button>
+    <button id="searchStopBtn" disabled>Ferma</button>
+    <button id="searchClearBtn">Azzera percorso</button>
+  </div>
+  <div class="dim" id="walkInfo">Percorso a piedi non attivo. Seleziona un pallone e avvia la ricerca.</div>
   <div class="dim" id="mapInfo"></div>
 </div>
 
@@ -190,7 +196,7 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
       </select>
     </div>
   </div>
-  <div id="legend" style="display:none">Pallone scelto: verde a terra, viola in alto · Salita prevista: blu tratteggiato · Discesa prevista: arancio tratteggiato · Rosa: scoppio · Verde chiaro: decollo · Giallo: atterraggio dal profilo di discesa · Linee colorate: altri palloni, ultime 3 ore (un colore per pallone) · Linea chiara tratteggiata: orizzonte</div>
+  <div id="legend" style="display:none">Pallone scelto: verde a terra, viola in alto · Salita prevista: blu tratteggiato · Discesa prevista: arancio tratteggiato · Rosa: scoppio · Verde chiaro: decollo · Giallo: previsione da vento misurato in salita + discesa · Linee colorate: altri palloni, ultime 3 ore (un colore per pallone) · Linea chiara tratteggiata: orizzonte</div>
   <div id="arList" style="display:none"></div>
   <div id="arBottom">
     <button id="pointBtn">Suono: ON</button>
@@ -234,7 +240,7 @@ const COL_ASC = "#4da3ff", COL_DESC = "#ff8c1a", COL_BURST = "#ff4fd8", COL_LAUN
 const MAX_PAST_PTS = 4000, MAX_PRED_PTS = 2000, MAX_OTHER_PTS = 300;
 const BAL_D0 = 1.5, BAL_D_TOP = 6.5, BAL_Z_TOP = 32000, CHUTE_D = 0.55;
 const LOW_ALT = 500;
-const HISTORY = "12h";
+const HISTORY = "24h";
 const HIST_DURATION = "3h";
 const HIST_TTL = 120 * 1000;        // storia di 3 ore per pallone: aggiornata ogni 2 minuti
 const HIST_CONC = 4;                // richieste in parallelo
@@ -264,6 +270,56 @@ const landCache = {};
 let trail = null, lastTrailBuild = 0;
 let viewTs = null, playTimer = null;   // viewTs = null significa "adesso"
 let mapObj = null, mapLayer = null, mapFitFor = null;
+let searchActive = false, searchWatchId = null, walkPoints = [], walkDistance = 0;
+let landingModelBusy = new Set();
+const WALK_MAX_POINTS = 12000;
+function walkStorageKey(serial) { return "walk_track_v1_" + serial; }
+function loadWalkTrack(serial) {
+  try { const a=JSON.parse(localStorage.getItem(walkStorageKey(serial))||"[]"); return Array.isArray(a)?a.filter(q=>Number.isFinite(q.lat)&&Number.isFinite(q.lon)&&Number.isFinite(q.ts)):[]; }
+  catch(e) { return []; }
+}
+function saveWalkTrack() {
+  if (!chosen) return;
+  try { localStorage.setItem(walkStorageKey(chosen), JSON.stringify(walkPoints.slice(-WALK_MAX_POINTS))); }
+  catch(e) { $("walkInfo").textContent="Memoria del browser piena: percorso non salvato."; }
+}
+function recalcWalkDistance() { walkDistance=0; for(let i=1;i<walkPoints.length;i++) walkDistance+=distM(walkPoints[i-1].lat,walkPoints[i-1].lon,walkPoints[i].lat,walkPoints[i].lon); }
+function renderWalkInfo() {
+  const n=walkPoints.length, last=n?walkPoints[n-1]:null;
+  $("walkInfo").textContent=(searchActive?"RICERCA ATTIVA":"Ricerca ferma")+" · "+n+" punti GPS · percorso "+(walkDistance/1000).toFixed(2)+" km"+(last?" · ultimo punto "+new Date(last.ts).toLocaleTimeString("it-IT")+" · precisione ±"+Math.round(last.acc||0)+" m":"");
+  $("searchStartBtn").disabled=!chosen||searchActive;
+  $("searchStopBtn").disabled=!searchActive;
+}
+function addWalkPosition(pos) {
+  if(!searchActive||!chosen) return;
+  const c=pos.coords, q={lat:c.latitude,lon:c.longitude,ts:pos.timestamp||Date.now(),acc:Number(c.accuracy)||999};
+  if(q.acc>60) return;
+  const last=walkPoints[walkPoints.length-1];
+  if(last) {
+    const d=distM(last.lat,last.lon,q.lat,q.lon);
+    if(d<3 || (d<q.acc*0.35 && q.ts-last.ts<15000)) return;
+    walkDistance+=d;
+  }
+  walkPoints.push(q);
+  if(walkPoints.length>WALK_MAX_POINTS) walkPoints=walkPoints.slice(-WALK_MAX_POINTS);
+  saveWalkTrack(); renderWalkInfo(); updateMap();
+  if(searchActive&&mapObj) mapObj.panTo([q.lat,q.lon],{animate:false});
+}
+function startWalkSearch() {
+  if(!chosen) { $("walkInfo").textContent="Seleziona prima un pallone."; return; }
+  if(!navigator.geolocation) { $("walkInfo").textContent="GPS non disponibile in questo browser."; return; }
+  if(searchActive) return;
+  searchActive=true; renderWalkInfo();
+  searchWatchId=navigator.geolocation.watchPosition(pos=>addWalkPosition(pos),err=>{
+    $("walkInfo").textContent="Errore GPS: "+err.message+". Verifica i permessi e usa HTTPS.";
+  },{enableHighAccuracy:true,maximumAge:2000,timeout:20000});
+  $("walkInfo").textContent="Ricerca attiva: acquisizione GPS. Lascia aperta la pagina e consenti la posizione.";
+}
+function stopWalkSearch() {
+  searchActive=false;
+  if(searchWatchId!=null) navigator.geolocation.clearWatch(searchWatchId);
+  searchWatchId=null; saveWalkTrack(); renderWalkInfo(); updateMap();
+}
 
 const $ = id => document.getElementById(id);
 const trailCanvas = $("trail");
@@ -478,15 +534,21 @@ startSensors();
 
 // ===== Dati SondeHub: posizioni =====
 function toPoints(serialData) {
-  const pts = [];
-  for (const k of Object.keys(serialData || {})) {
-    const p = serialData[k];
-    if (!p || typeof p.lat !== "number" || typeof p.lon !== "number" || typeof p.alt !== "number") continue;
-    const ts = Date.parse(p.datetime || k);
-    if (isNaN(ts)) continue;
-    pts.push({ ts, lat: p.lat, lon: p.lon, alt: p.alt, vz: p.vel_v ?? 0, vh: p.vel_h ?? 0, hd: p.heading ?? null });
+  const pts=[];
+  let src=serialData;
+  if(src&& !Array.isArray(src) && typeof src==="object") {
+    for(const k of ["positions","data","telemetry","sondes","sonde"]) if(Array.isArray(src[k])) {src=src[k];break;}
   }
-  return pts.sort((a, b) => a.ts - b.ts);
+  const entries=Array.isArray(src)?src.map((p,i)=>[String(i),p]):Object.entries(src||{});
+  for(const [k,p] of entries){
+    if(!p||p.lat==null||p.lon==null||p.alt==null)continue;
+    const lat=Number(p.lat),lon=Number(p.lon),alt=Number(p.alt);
+    if(!Number.isFinite(lat)||!Number.isFinite(lon)||!Number.isFinite(alt))continue;
+    const ts=Date.parse(p.datetime||p.time||k);if(!Number.isFinite(ts))continue;
+    const num=v=>v==null||!Number.isFinite(Number(v))?null:Number(v);
+    pts.push({ts,lat,lon,alt,vz:num(p.vel_v),vh:num(p.vel_h),hd:num(p.heading)});
+  }
+  return pts.sort((a,b)=>a.ts-b.ts);
 }
 function mergeTrack(serial, pts) {
   const byTs = new Map();
@@ -505,11 +567,21 @@ async function fetchTelemetry(params) {
   return JSON.parse(text);
 }
 async function fetchSerialTrack(serial) {
-  const j = await fetchTelemetry({ serial, duration: HISTORY });
-  const block = j[serial] ?? Object.values(j)[0] ?? {};
-  const pts = toPoints(block);
-  if (pts.length) mergeTrack(serial, pts);
-  $("debug").textContent += `\nPunti ricevuti per ${serial}: ${pts.length}`;
+  let pts=[],source="archivio SondeHub";
+  try {
+    const url="https://api.v2.sondehub.org/sonde/"+encodeURIComponent(serial);
+    const r=await fetch(url);if(!r.ok)throw new Error("archivio HTTP "+r.status);
+    const j=await r.json();const block=j&&j[serial]?j[serial]:j;pts=toPoints(block);
+    if(!pts.length)throw new Error("archivio senza punti riconoscibili");
+    $("debug").textContent="Archivio storico SondeHub · "+url;
+  } catch(e) {
+    source="telemetria recente (ripiego)";
+    const j=await fetchTelemetry({serial,duration:HISTORY});
+    const block=j[serial]??Object.values(j)[0]??{};pts=toPoints(block);
+    $("debug").textContent+="\nArchivio storico non disponibile: "+e.message;
+  }
+  if(pts.length)mergeTrack(serial,pts);
+  $("debug").textContent+="\nPunti ricevuti per "+serial+": "+pts.length+" · "+source;
 }
 // Storia di 3 ore di un pallone, senza scrivere nel riquadro di debug
 async function fetchHistory(serial) {
@@ -841,18 +913,145 @@ async function modelloDiscesa(serial, N) {
     fromLast: last.ts,
   };
 }
+// Profilo vento da salita e discesa + simulazione Monte Carlo (porting del modello Python).
+function madSigma(xs, center=median(xs)) {
+  if(xs.length<2) return 1.5;
+  const m=median(xs.map(x=>Math.abs(x-center)));
+  return Math.max(0.7,1.4826*m);
+}
+function windSamplesForPhase(tr, N, phase) {
+  const out=[];
+  for(let i=1;i<tr.length;i++) {
+    const a=tr[i-1],b=tr[i],dt=(b.ts-a.ts)/1000,dh=b.alt-a.alt;
+    if(dt<1||dt>180) continue;
+    if(phase==="ascent"&&dh<=0.5) continue;
+    if(phase==="descent"&&dh>=-0.5) continue;
+    const h=(a.alt+b.alt)/2-N;
+    const ve=(b.lon-a.lon)*M_LAT*Math.cos(rad((a.lat+b.lat)/2))/dt;
+    const vn=(b.lat-a.lat)*M_LAT/dt;
+    if(Math.hypot(ve,vn)<=80) out.push({h,ve,vn});
+  }
+  return out;
+}
+function windBinsDetailed(samples) {
+  if(!samples.length)return [];
+  const lo=Math.min(...samples.map(x=>x.h)),hi=Math.max(...samples.map(x=>x.h)),out=[];
+  for(let c=Math.floor(lo/100)*100+50;c<=hi+100;c+=100){
+    let a=[]; for(const f of [1,2,3,5]){a=samples.filter(x=>Math.abs(x.h-c)<=50*f);if(a.length>=MIN_BIN)break;}
+    if(a.length<MIN_BIN)continue;
+    const ve=median(a.map(x=>x.ve)),vn=median(a.map(x=>x.vn));
+    const se=madSigma(a.map(x=>x.ve),ve),sn=madSigma(a.map(x=>x.vn),vn);
+    const dx=a.map(x=>x.ve-ve),dy=a.map(x=>x.vn-vn);
+    const den=Math.sqrt(dx.reduce((z,x)=>z+x*x,0)*dy.reduce((z,x)=>z+x*x,0));
+    const rho=den>1e-9?Math.max(-0.9,Math.min(0.9,dx.reduce((z,x,i)=>z+x*dy[i],0)/den)):0;
+    out.push({h:c,ve,vn,se,sn,rho,n:a.length});
+  }
+  return out;
+}
+function verticalBinsDetailed(desc,N){
+  const a=[];
+  for(const p of desc) if(Number.isFinite(p.vz)&&p.vz<=-0.5&&p.vz>-80)a.push({h:p.alt-N,v:-p.vz});
+  if(a.length<8) for(let i=1;i<desc.length;i++){
+    const p=desc[i-1],q=desc[i],dt=(q.ts-p.ts)/1000,dh=p.alt-q.alt;
+    if(dt>=1&&dt<=180&&dh/dt>0.5&&dh/dt<80)a.push({h:(p.alt+q.alt)/2-N,v:dh/dt});
+  }
+  return binSamples(a,["v"]).map(b=>({...b,s:madSigma(a.filter(x=>Math.abs(x.h-b.h)<=150).map(x=>x.v),b.v)}));
+}
+function binSamples(samples,fields){
+  if(!samples.length)return[];const lo=Math.min(...samples.map(x=>x.h)),hi=Math.max(...samples.map(x=>x.h)),out=[];
+  for(let c=Math.floor(lo/100)*100+50;c<=hi+100;c+=100){let a=[];for(const f of [1,2,3,5]){a=samples.filter(x=>Math.abs(x.h-c)<=50*f);if(a.length>=MIN_BIN)break;}if(a.length<MIN_BIN)continue;const b={h:c};for(const k of fields)b[k]=median(a.map(x=>x[k]));out.push(b);}return out;
+}
+function combineWindBins(desc,asc){
+  if(!asc.length)return desc.map(x=>({...x,source:"discesa"}));
+  return desc.map(d=>{
+    const h=d.h;if(h<asc[0].h||h>asc[asc.length-1].h)return {...d,source:"discesa"};
+    const a=interpWindBin(asc,h);return {h,ve:(d.ve+a.ve)/2,vn:(d.vn+a.vn)/2,
+      se:Math.sqrt((d.se*d.se+a.se*a.se)/4+Math.pow((d.ve-a.ve)/2,2)),
+      sn:Math.sqrt((d.sn*d.sn+a.sn*a.sn)/4+Math.pow((d.vn-a.vn)/2,2)),rho:(d.rho+a.rho)/2,source:"media"};
+  });
+}
+function interpWindBin(bins,h){if(h<=bins[0].h)return bins[0];if(h>=bins[bins.length-1].h)return bins[bins.length-1];for(let i=0;i<bins.length-1;i++){const a=bins[i],b=bins[i+1];if(h>=a.h&&h<=b.h){const f=(h-a.h)/(b.h-a.h),o={};for(const k of ["ve","vn","se","sn","rho"])o[k]=a[k]+f*(b[k]-a[k]);return o;}}return bins[0];}
+function normalRand(){let u=0,v=0;while(!u)u=Math.random();while(!v)v=Math.random();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v);}
+function monteCarloLanding(p,N,terrain,wind,vbins,count=400){
+  const results=[];
+  for(let k=0;k<count;k++){
+    const cache=new Map();let east=0,north=0,tm=0;
+    const h0=p.alt-N,h1=terrain,n=Math.max(1,Math.ceil((h0-h1)/PASSO_INT)),dh=(h0-h1)/n;
+    for(let i=0;i<n;i++){
+      const h=h0-(i+0.5)*dh;let w=interpWindBin(wind,h);
+      if(h<wind[0].h&&wind.length>1){const a=wind[0],b=wind[Math.min(2,wind.length-1)],f=(h-a.h)/Math.max(1,b.h-a.h);w={...w,ve:Math.max(a.ve-12,Math.min(a.ve+12,a.ve+f*(b.ve-a.ve))),vn:Math.max(a.vn-12,Math.min(a.vn+12,a.vn+f*(b.vn-a.vn))),se:2+0.012*(a.h-h),sn:2+0.012*(a.h-h)};}
+      let idx=0;while(idx<wind.length-1&&wind[idx+1].h<h)idx++;
+      if(!cache.has(idx)){const z1=normalRand(),z2=normalRand();cache.set(idx,{e:w.se*z1,n:w.sn*(w.rho*z1+Math.sqrt(1-w.rho*w.rho)*z2)});}
+      const noise=cache.get(idx);let ve=w.ve+noise.e,vn=w.vn+noise.n;
+      let vv;
+      if(h<vbins[0].h)vv=vbins[0].v*Math.sqrt(densitaStd(vbins[0].h)/densitaStd(h));
+      else vv=interpScalar(vbins,h,"v");
+      let vi=0;while(vi<vbins.length-1&&vbins[vi+1].h<h)vi++;
+      if(!cache.has("v"+vi))cache.set("v"+vi,normalRand()*Math.max(0.2,vbins[vi].s||0.7));
+      vv=Math.max(0.8,vv+cache.get("v"+vi));
+      const dt=dh/vv;east+=ve*dt;north+=vn*dt;tm+=dt;
+    }
+    results.push({lat:p.lat+north/M_LAT,lon:p.lon+east/(M_LAT*Math.cos(rad(p.lat))),tm});
+  }
+  const lat=median(results.map(x=>x.lat)),lon=median(results.map(x=>x.lon));
+  const xy=results.map(q=>({x:(q.lon-lon)*M_LAT*Math.cos(rad(lat)),y:(q.lat-lat)*M_LAT}));
+  const mx=xy.reduce((z,q)=>z+q.x,0)/xy.length,my=xy.reduce((z,q)=>z+q.y,0)/xy.length;
+  const xx=xy.reduce((z,q)=>z+(q.x-mx)**2,0)/xy.length,yy=xy.reduce((z,q)=>z+(q.y-my)**2,0)/xy.length,xyc=xy.reduce((z,q)=>z+(q.x-mx)*(q.y-my),0)/xy.length;
+  const tr=xx+yy,radic=Math.sqrt((xx-yy)**2+4*xyc**2),l1=Math.max(0,(tr+radic)/2),l2=Math.max(0,(tr-radic)/2);
+  const ev= Math.abs(xyc)>1e-12||Math.abs(l1-xx)>1e-12?{x:xyc,y:l1-xx}:(xx>=yy?{x:1,y:0}:{x:0,y:1});
+  const bearing=(deg(Math.atan2(ev.x,ev.y))+360)%180,fac=Math.sqrt(4.605170186);
+  const distances=xy.map(q=>Math.hypot(q.x,q.y)).sort((a,b)=>a-b);
+  const pct=p=>distances[Math.min(distances.length-1,Math.floor((distances.length-1)*p))];
+  return {lat,lon,semiMajor90:fac*Math.sqrt(l1),semiMinor90:fac*Math.sqrt(l2),bearing,r50:pct(.5),r90:pct(.9),r95:pct(.95),tempo:median(results.map(x=>x.tm)),simulations:count,source:"profilo salita+discesa"};
+}
+function interpScalar(bins,h,key){if(h<=bins[0].h)return bins[0][key];if(h>=bins[bins.length-1].h)return bins[bins.length-1][key];for(let i=0;i<bins.length-1;i++){const a=bins[i],b=bins[i+1];if(h>=a.h&&h<=b.h){const f=(h-a.h)/(b.h-a.h);return a[key]+f*(b[key]-a[key]);}}return bins[0][key];}
+function findStableGroundSegment(desc){
+  let run=[],groups=[];
+  for(let i=0;i<desc.length;i++){
+    const p=desc[i],prev=desc[i-1];let vv=p.vz,vh=p.vh;
+    if((vv==null||vh==null)&&prev){const dt=(p.ts-prev.ts)/1000;if(dt>0&&dt<=180){if(vv==null)vv=(p.alt-prev.alt)/dt;if(vh==null)vh=distM(prev.lat,prev.lon,p.lat,p.lon)/dt;}}
+    const still=vv!=null&&Math.abs(vv)<=0.8&&vh!=null&&vh<=1.5;
+    if(still){
+      if(run.length){const a=run[run.length-1],dt=(p.ts-a.ts)/1000,d=distM(run[0].lat,run[0].lon,p.lat,p.lon);
+        if(dt>0&&dt<=180&&d<=5&&Math.abs(p.alt-run[0].alt)<=5)run.push(p);else{groups.push(run);run=[p];}}
+      else run=[p];
+    } else if(run.length){groups.push(run);run=[];}
+  }
+  if(run.length)groups.push(run);
+  return groups.find(g=>g.length>=5&&(g[g.length-1].ts-g[0].ts)>=60000)||null;
+}
+async function modelloRicerca(serial,N){
+  const tr=tracks[serial]||[];if(tr.length<20)throw new Error("traiettoria storica insufficiente (servono almeno 20 punti)");
+  const fullDesc=descentSlice(tr),imax=tr.reduce((m,p,i)=>p.alt>tr[m].alt?i:m,0),asc=tr.slice(0,imax+1);
+  const stable=findStableGroundSegment(fullDesc);
+  const stableIndex=stable?fullDesc.indexOf(stable[0]):-1;
+  const desc=stableIndex>0?fullDesc.slice(0,stableIndex):fullDesc;
+  const last=desc[desc.length-1];
+  if(desc.length<10)throw new Error("discesa troppo corta");
+  const wd=windBinsDetailed(windSamplesForPhase(desc,N,"descent"));
+  const wa=windBinsDetailed(windSamplesForPhase(asc,N,"ascent"));
+  if(wd.length<2)throw new Error("vento in discesa non misurabile");
+  const wm=combineWindBins(wd,wa);
+  let vb=verticalBinsDetailed(desc,N);if(!vb.length)throw new Error("velocità verticale insufficiente");
+  let terrain=await groundAt(last.lat,last.lon),w=wm;
+  let det=integraDiscesa(last,N,terrain,w.map(q=>({h:q.h,ve:q.ve,vn:q.vn})),vb.map(q=>({h:q.h,v:q.v})));
+  for(let i=0;i<2;i++){const nt=await groundAt(det.lat,det.lon);terrain=nt;det=integraDiscesa(last,N,terrain,w.map(q=>({h:q.h,ve:q.ve,vn:q.vn})),vb.map(q=>({h:q.h,v:q.v})));}
+  const mc=monteCarloLanding(last,N,terrain,wm,vb,400);
+  const hAG=Math.max(0,last.alt-N-terrain);
+  const observed=stable?{lat:median(stable.map(q=>q.lat)),lon:median(stable.map(q=>q.lon)),ts:stable[0].ts}:null;
+  return {...mc,ts:last.ts+mc.tempo*1000,hAG,terrain,N,fromLast:last.ts,ascentBins:wa.length,descentBins:wd.length,windBins:wm.length,observed};
+}
 async function refreshLanding(serial) {
   if ($("source").value !== "live") return;
-  const cur = sondes[serial];
-  if (!cur) return;
+  const cur=sondes[serial]; if(!cur||landingModelBusy.has(serial))return;
+  landingModelBusy.add(serial);
   try {
-    const N = await geoidOffset(serial);
-    const res = await modelloDiscesa(serial, N);
-    landCache[serial] = { t: Date.now(), res, err: null, N };
-  } catch (e) {
-    landCache[serial] = { t: Date.now(), res: null, err: e.message, N: offsetCache[serial] };
-  }
-  if (chosen === serial) { buildTrail(); updateInfo(); updateMap(); }
+    const N=await geoidOffset(serial);
+    const res=await modelloRicerca(serial,N);
+    landCache[serial]={t:Date.now(),res,err:null,N};
+  } catch(e) { landCache[serial]={t:Date.now(),res:null,err:e.message,N:offsetCache[serial]}; }
+  finally { landingModelBusy.delete(serial); }
+  if(chosen===serial){mapFitFor=null;buildTrail();updateInfo();updateMap();}
 }
 
 // ===== Elenco palloni =====
@@ -884,7 +1083,10 @@ function renderList() {
   document.querySelectorAll("a[data-s]").forEach(a => a.onclick = ev => { ev.preventDefault(); chooseBalloon(a.dataset.s); });
 }
 function chooseBalloon(serial) {
+  if(searchActive) stopWalkSearch();
   chosen = serial;
+  mapFitFor=null;
+  walkPoints=loadWalkTrack(serial); recalcWalkDistance(); renderWalkInfo();
   viewTs = null;
   if ($("source").value === "replay") startReplay(serial);
   if ($("source").value === "live") refreshForecast(serial, true);
@@ -895,6 +1097,15 @@ function chooseBalloon(serial) {
   updateMap();
   fetchSerialTrack(serial).then(() => { buildTrail(); updateInfo(); updateTimeUI(); refreshLanding(serial); updateMap(); }).catch(() => {});
 }
+
+$("searchStartBtn").onclick=startWalkSearch;
+$("searchStopBtn").onclick=stopWalkSearch;
+$("searchClearBtn").onclick=()=>{
+  if(!chosen) return;
+  if(!confirm("Cancellare il percorso a piedi salvato per questo pallone?")) return;
+  walkPoints=[]; walkDistance=0; saveWalkTrack(); renderWalkInfo(); updateMap();
+};
+renderWalkInfo();
 
 // ===== Mappa e area di ricerca =====
 function distM(la1, lo1, la2, lo2) {
@@ -957,17 +1168,22 @@ function updateMap() {
   if (lc && lc.res) {
     landings.push(lc.res);
     L.circleMarker([lc.res.lat, lc.res.lon], { radius: 8, color: "#ffe14d", fillColor: "#ffe14d", fillOpacity: 1 })
-      .bindTooltip("Atterraggio (profilo di discesa)").addTo(mapLayer);
+      .bindTooltip("Atterraggio previsto · profilo salita + discesa").addTo(mapLayer);
   }
-  if (landings.length) {
-    const A = searchArea(landings);
-    const circle = L.circle([A.lat, A.lon], { radius: A.r, color: "#ffe14d", weight: 2, fillOpacity: 0.12 }).addTo(mapLayer);
-    $("mapInfo").textContent = "Area di ricerca: centro " + A.lat.toFixed(5) + ", " + A.lon.toFixed(5) +
-      ", raggio " + Math.round(A.r) + " m (calcolato dai punti di atterraggio).";
-    if (mapFitFor !== chosen) {
-      mapObj.fitBounds(circle.getBounds(), { padding: [20, 20] });
-      mapFitFor = chosen;
-    }
+  let fitLayer=null;
+  if(lc&&lc.res){
+    const r=lc.res, ring=[];const br=rad(r.bearing||0),a=Math.max(10,r.semiMajor90||r.r90||500),b=Math.max(10,r.semiMinor90||r.r90||300);
+    for(let i=0;i<=72;i++){const t=2*Math.PI*i/72,along=a*Math.cos(t),across=b*Math.sin(t);const east=along*Math.sin(br)+across*Math.cos(br),north=along*Math.cos(br)-across*Math.sin(br);ring.push([r.lat+north/M_LAT,r.lon+east/(M_LAT*Math.cos(rad(r.lat)))]);}
+    const ellipse=L.polygon(ring,{color:"#ffe14d",weight:2,fillColor:"#ffe14d",fillOpacity:.16}).addTo(mapLayer);
+    L.circleMarker([r.lat,r.lon],{radius:8,color:"#ffe14d",fillColor:"#ffe14d",fillOpacity:1}).bindTooltip("Centro previsto · ellisse simulata 90%").addTo(mapLayer);
+    fitLayer=ellipse;
+    if(r.observed){
+      L.circleMarker([r.observed.lat,r.observed.lon],{radius:7,color:"#35e0c1",fillColor:"#35e0c1",fillOpacity:1}).bindTooltip("Posizione stabile osservata dopo la discesa").addTo(mapLayer);
+      $("mapInfo").textContent="Atterraggio previsto dal profilo storico: "+r.lat.toFixed(5)+", "+r.lon.toFixed(5)+" · ellisse simulata 90% "+Math.round(a)+" × "+Math.round(b)+" m. Punto stabile osservato: "+r.observed.lat.toFixed(5)+", "+r.observed.lon.toFixed(5)+". La dispersione simulata non è ancora una probabilità verificata su recuperi reali.";
+    } else $("mapInfo").textContent="Atterraggio stimato "+r.lat.toFixed(5)+", "+r.lon.toFixed(5)+" · ellisse simulata 90%: "+Math.round(a)+" × "+Math.round(b)+" m · orientamento "+Math.round(r.bearing)+"° · "+r.simulations+" simulazioni. Profilo vento: salita "+r.ascentBins+" fasce, discesa "+r.descentBins+" fasce.";
+  } else if(landings.length){
+    const A=searchArea(landings);const circle=L.circle([A.lat,A.lon],{radius:A.r,color:"#ffe14d",weight:2,fillOpacity:.12}).addTo(mapLayer);fitLayer=circle;
+    $("mapInfo").textContent="Previsione provvisoria: raggio "+Math.round(A.r)+" m. Ellisse Monte Carlo non disponibile: "+(lc&&lc.err?lc.err:"in attesa del profilo storico");
   } else {
     $("mapInfo").textContent = "Area di ricerca non ancora disponibile.";
     if (bounds.length && mapFitFor !== chosen) {
@@ -975,6 +1191,14 @@ function updateMap() {
       mapFitFor = chosen;
     }
   }
+  if(walkPoints.length>1){
+    const walkLine=walkPoints.map(q=>[q.lat,q.lon]);
+    const walk=L.polyline(walkLine,{color:"#35e0c1",weight:5,opacity:.9}).bindTooltip("Percorso già effettuato a piedi").addTo(mapLayer);
+    L.circleMarker(walkLine[0],{radius:6,color:"#35e0c1",fillColor:"#35e0c1",fillOpacity:1}).bindTooltip("Inizio ricerca").addTo(mapLayer);
+    L.circleMarker(walkLine[walkLine.length-1],{radius:6,color:"#ffffff",fillColor:"#35e0c1",fillOpacity:1}).bindTooltip("Ultima posizione registrata").addTo(mapLayer);
+    if(fitLayer&&mapFitFor!==chosen)fitLayer.getBounds().extend(walk.getBounds());
+  }
+  if(fitLayer&&mapFitFor!==chosen){mapObj.fitBounds(fitLayer.getBounds(),{padding:[20,20]});mapFitFor=chosen;}
   setTimeout(() => mapObj.invalidateSize(), 0);
 }
 
@@ -1455,11 +1679,11 @@ function updateInfo() {
     const R2 = lc.res;
     const dk2 = (aimTo(R2.lat, R2.lon, 0).slant / 1000).toFixed(1);
     const passato = R2.ts < Date.now() ? " (ora già passata)" : "";
-    corrRow = ["Atterraggio dal profilo di discesa", clockAt(R2.ts) + passato + " - a " + dk2 + " km da te, altezza sopra il suolo " + R2.hAG.toFixed(0) + " m"];
+    corrRow = ["Atterraggio previsto (vento da salita + discesa)", clockAt(R2.ts) + passato + " - a " + dk2 + " km da te · ellisse simulata 90% " + Math.round(R2.semiMajor90) + " × " + Math.round(R2.semiMinor90) + " m · orientamento " + Math.round(R2.bearing) + "° · " + R2.simulations + " simulazioni · altezza residua " + R2.hAG.toFixed(0) + " m"];
   } else if (lc && lc.err) {
-    corrRow = ["Atterraggio dal profilo di discesa", "non calcolato: " + lc.err];
+    corrRow = ["Atterraggio previsto (vento da salita + discesa)", "non calcolato: " + lc.err];
   } else {
-    corrRow = ["Atterraggio dal profilo di discesa", live ? "in calcolo..." : "solo in live"];
+    corrRow = ["Atterraggio previsto (vento da salita + discesa)", live ? "in calcolo..." : "solo in live"];
   }
   const geoRow = lc && lc.N != null
     ? ["Calibrazione suolo", "geoide " + lc.N.toFixed(1) + " m (dal decollo). Altezza suolo: Open-Meteo.com (CC BY 4.0)"]
