@@ -525,3 +525,29 @@ async function openAR() {
     $("video").srcObject = stream;
     await $("video").play();
     $("ar").style.display = "block";
+    showCal();
+  } catch (err) {
+    $("status").textContent = "Fotocamera non disponibile: " + err.message;
+  }
+}
+function closeAR() {
+  const s = $("video").srcObject;
+  if (s) s.getTracks().forEach(t => t.stop());
+  $("video").srcObject = null;
+  $("ar").style.display = "none";
+  pointing = false; $("pointBtn").classList.remove("active");
+  stopAllSound();
+}
+const pb = $("pointBtn");
+pb.addEventListener("pointerdown", e => { e.preventDefault(); ensureAudio(); pointing = true; pb.classList.add("active"); });
+["pointerup", "pointercancel", "pointerleave"].forEach(ev => pb.addEventListener(ev, () => {
+  pointing = false; pb.classList.remove("active"); stopAllSound();
+}));
+
+$("startBtn").onclick = startSensors;
+$("refreshBtn").onclick = refresh;
+$("arBtn").onclick = openAR;
+$("arClose").onclick = closeAR;
+</script>
+</body>
+</html>
