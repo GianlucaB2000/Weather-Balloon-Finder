@@ -24,23 +24,23 @@ td,th{padding:6px 4px;border-bottom:1px solid var(--line);text-align:left}
 pre{white-space:pre-wrap;word-break:break-all;font-size:11px;color:var(--dim);max-height:120px;overflow:auto}
 #ar{position:fixed;inset:0;display:none;background:#000;z-index:10}
 #ar video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-#marker{position:absolute;width:60px;height:60px;margin:-30px 0 0 -30px;border:3px solid var(--ok);border-radius:50%;pointer-events:none;display:none}
+#marker{position:absolute;width:44px;height:44px;margin:-22px 0 0 -22px;border:3px solid var(--ok);border-radius:50%;pointer-events:none;display:none}
 #arrowWrap{position:absolute;left:50%;top:38%;width:90px;height:90px;margin:-45px 0 0 -45px;pointer-events:none;display:none}
 #arrowWrap svg{width:100%;height:100%}
 #centered{position:absolute;left:0;right:0;top:38%;text-align:center;margin-top:-20px;font-size:26px;font-weight:700;color:var(--ok);text-shadow:0 0 8px #000;display:none;pointer-events:none}
-#crosshair{position:absolute;left:50%;top:50%;width:60px;height:60px;margin:-30px 0 0 -30px;border:2px solid rgba(255,255,255,.8);border-radius:50%;pointer-events:none}
+#crosshair{position:absolute;left:50%;top:50%;width:44px;height:44px;margin:-22px 0 0 -22px;border:2px solid rgba(255,255,255,.8);border-radius:50%;pointer-events:none}
 #crosshair .dot{position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;background:#fff;border-radius:50%}
 #crosshair .tick{position:absolute;background:rgba(255,255,255,.8)}
-#crosshair .t{left:50%;top:-18px;width:1px;height:12px}
-#crosshair .b{left:50%;bottom:-18px;width:1px;height:12px}
-#crosshair .l{top:50%;left:-18px;height:1px;width:12px}
-#crosshair .r{top:50%;right:-18px;height:1px;width:12px}
-#distLabel{position:absolute;left:50%;top:calc(50% + 40px);transform:translateX(-50%);font-size:14px;font-weight:700;color:#fff;text-shadow:0 0 6px #000;pointer-events:none}
+#crosshair .t{left:50%;top:-14px;width:1px;height:10px}
+#crosshair .b{left:50%;bottom:-14px;width:1px;height:10px}
+#crosshair .l{top:50%;left:-14px;height:1px;width:10px}
+#crosshair .r{top:50%;right:-14px;height:1px;width:10px}
+#distLabel{position:absolute;left:50%;top:calc(50% + 32px);transform:translateX(-50%);font-size:14px;font-weight:700;color:#fff;text-shadow:0 0 6px #000;pointer-events:none}
 #arClose{position:absolute;top:env(safe-area-inset-top,0px);right:8px;margin-top:8px;background:rgba(18,26,48,.9)}
 #arHud{position:absolute;left:0;right:0;bottom:0;padding:12px;background:rgba(0,0,0,.65);color:#fff}
 #pointBtn{width:100%;padding:22px;font-size:18px;background:#1d3a2a;border-color:var(--ok);user-select:none;-webkit-user-select:none}
 #pointBtn.active{background:var(--ok);color:#000}
-#calArBtn{position:absolute;left:8px;bottom:calc(50% + 60px);background:rgba(18,26,48,.9)}
+#calArBtn{position:absolute;left:8px;top:calc(env(safe-area-inset-top,0px) + 8px);background:rgba(18,26,48,.9)}
 </style>
 </head>
 <body>
@@ -103,10 +103,9 @@ pre{white-space:pre-wrap;word-break:break-all;font-size:11px;color:var(--dim);ma
 <div class="card">
   <div class="row"><b>Calibrazione con Sole o Luna</b></div>
   <div class="row">
-    <button id="calBtn">Calibra</button>
     <button id="calReset">Azzera</button>
   </div>
-  <div class="dim">Apri la vista AR, centra il disco del Sole o della Luna nel mirino e premi "Calibra". Il Sole: mai guardarlo direttamente, né attraverso la camera senza filtro solare certificato.</div>
+  <div class="dim">Apri la vista AR, centra il disco del Sole o della Luna nel mirino e premi "Calibra su disco".</div>
   <div class="dim" id="calInfo">Correzione: non fatta</div>
 </div>
 
@@ -157,10 +156,8 @@ const HFOV = 65, VFOV = 48;
 const DEADZONE = 0.3;
 
 // ===== Stato =====
-// Filtro: vettore direzione (sin/cos dell'azimut) + elevazione, con guadagno adattivo.
-// Fermo = guadagno basso (niente oscillazioni); in movimento = guadagno alto (risposta rapida).
 let fAzX = 0, fAzY = 0, fEl = null;
-let fVel = 0;                         // velocità stimata del puntamento (gradi per campione)
+let fVel = 0;
 let sinSum = 0, cosSum = 0, calCount = 0;
 let testAz = 0, testEl = 0, testOn = false;
 let sondes = {}, tracks = {}, chosen = null;
@@ -198,10 +195,8 @@ function onOrientation(e) {
   const d = camDirFromAngles(e.alpha, e.beta, e.gamma);
   const s = rad(d.az);
   if (fEl == null) { fAzX = Math.sin(s); fAzY = Math.cos(s); fEl = d.el; return; }
-  // Stima quanto si sta muovendo il telefono (differenza di elevazione + azimut)
   const movement = Math.abs(angDiff(d.az, rawAzFiltered())) + Math.abs(d.el - fEl);
   fVel += 0.2 * (movement - fVel);
-  // Guadagno adattivo: fermo ~0.02 (stabile), in movimento fino a ~0.25 (reattivo)
   const k = Math.min(0.25, Math.max(0.02, 0.02 + fVel * 0.05));
   fAzX += k * (Math.sin(s) - fAzX);
   fAzY += k * (Math.cos(s) - fAzY);
@@ -229,7 +224,6 @@ function ensureAudio() {
   if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
   if (audioCtx.state === "suspended") audioCtx.resume();
 }
-// Bip morbido (sinusoide con inviluppo), niente onda quadra né tono fisso
 function bip(freq, dur, vol) {
   if (!audioCtx || audioCtx.state !== "running") return;
   const o = audioCtx.createOscillator(), g = audioCtx.createGain();
@@ -241,20 +235,6 @@ function bip(freq, dur, vol) {
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   o.connect(g); g.connect(audioCtx.destination);
   o.start(t); o.stop(t + dur + 0.02);
-}
-// Suono "acqua/fruscio": rumore filtrato, leggero, come un soffio
-function soffio(vol, dur) {
-  if (!audioCtx || audioCtx.state !== "running") return;
-  const len = Math.floor(audioCtx.sampleRate * dur);
-  const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
-  const d = buf.getChannelData(0);
-  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
-  const src = audioCtx.createBufferSource();
-  const filt = audioCtx.createBiquadFilter();
-  filt.type = "bandpass"; filt.frequency.value = 900; filt.Q.value = 0.8;
-  const g = audioCtx.createGain(); g.gain.value = vol;
-  src.buffer = buf; src.connect(filt); filt.connect(g); g.connect(audioCtx.destination);
-  src.start();
 }
 
 // ===== Sensori =====
@@ -410,6 +390,39 @@ $("source").onchange = () => {
   if ($("source").value === "replay" && chosen) startReplay(chosen);
 };
 
+// ===== Posizione Sole e Luna =====
+function sunAzEl(date) {
+  const d = (date - Date.UTC(2000, 0, 1, 12)) / 86400000;
+  const L = (280.46 + 0.9856474 * d) % 360, g = rad((357.528 + 0.9856003 * d) % 360);
+  const lam = rad(L + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g));
+  const eps = rad(23.439 - 0.0000004 * d);
+  const ra = Math.atan2(Math.cos(eps) * Math.sin(lam), Math.cos(lam));
+  const dec = Math.asin(Math.sin(eps) * Math.sin(lam));
+  const gmst = (18.697374558 + 24.06570982441908 * d) % 24;
+  const H = rad(((gmst * 15 + OBS.lon) % 360 + 360) % 360) - ra;
+  const φ = rad(OBS.lat);
+  const el = Math.asin(Math.sin(φ) * Math.sin(dec) + Math.cos(φ) * Math.cos(dec) * Math.cos(H));
+  const azS = Math.atan2(Math.sin(H), Math.cos(H) * Math.sin(φ) - Math.tan(dec) * Math.cos(φ));
+  return { az: (deg(azS) + 180 + 360) % 360, el: deg(el) };
+}
+function moonAzEl(date) {
+  const d = (date - Date.UTC(2000, 0, 1, 12)) / 86400000;
+  const L = rad((218.316 + 13.176396 * d) % 360);
+  const M = rad((134.963 + 13.064993 * d) % 360);
+  const F = rad((93.272 + 13.229350 * d) % 360);
+  const lon = L + rad(6.289) * Math.sin(M);
+  const lat = rad(5.128) * Math.sin(F);
+  const eps = rad(23.439 - 0.0000004 * d);
+  const ra = Math.atan2(Math.sin(lon) * Math.cos(eps) - Math.tan(lat) * Math.sin(eps), Math.cos(lon));
+  const dec = Math.asin(Math.sin(lat) * Math.cos(eps) + Math.cos(lat) * Math.sin(eps) * Math.sin(lon));
+  const gmst = (18.697374558 + 24.06570982441908 * d) % 24;
+  const H = rad(((gmst * 15 + OBS.lon) % 360 + 360) % 360) - ra;
+  const φ = rad(OBS.lat);
+  const el = Math.asin(Math.sin(φ) * Math.sin(dec) + Math.cos(φ) * Math.cos(dec) * Math.cos(H));
+  const azM = Math.atan2(Math.sin(H), Math.cos(H) * Math.sin(φ) - Math.tan(dec) * Math.cos(φ));
+  return { az: (deg(azM) + 180 + 360) % 360, el: deg(el) };
+}
+
 // ===== Info pallone =====
 function balloonPhase(p) {
   const sun = sunAzEl(Date.now());
@@ -419,22 +432,32 @@ function balloonPhase(p) {
   const cosSep = Math.sin(eS) * Math.sin(eB) + Math.cos(eS) * Math.cos(eB) * Math.cos(aS - aB);
   const sepDeg = deg(Math.acos(Math.max(-1, Math.min(1, cosSep))));
   const illum = Math.round((1 + Math.cos(rad(180 - sepDeg))) / 2 * 100);
-  return { illum, sepDeg: sepDeg.toFixed(0) };
+  return { illum };
 }
 function updateInfo() {
   const p = currentPoint();
   if (!p) { $("balloonInfo").textContent = "Nessun pallone selezionato."; $("infoTable").innerHTML = ""; return; }
   const g = aimTo(p.lat, p.lon, p.alt);
-  const burstS = p.vz > 0.1 ? Math.max(0, (BURST_ALT - p.alt) / p.vz) : null;
   const apparentArcsec = (2 / g.slant) * 180 / Math.PI * 3600;
   const motion = p.vz > 0.1 ? "in salita" : p.vz < -0.1 ? "in discesa" : "stabile";
   const age = Date.now() - p.ts;
+
+  let burstRow;
+  if (p.vz > 0.1 && p.alt < BURST_ALT) {
+    burstRow = ["Tempo stimato allo scoppio", Math.round((BURST_ALT - p.alt) / p.vz / 60) + " min (scoppio a " + BURST_ALT / 1000 + " km)"];
+  } else if (p.alt >= BURST_ALT && p.vz < -0.1) {
+    // dopo lo scoppio: tempo stimato all'atterraggio a quota 0 con la velocità di discesa attuale
+    burstRow = ["Tempo stimato all'atterraggio", Math.round(p.alt / -p.vz / 60) + " min (da " + (p.alt / 1000).toFixed(1) + " km)"];
+  } else {
+    burstRow = ["Tempo stimato", "non stimabile"];
+  }
+
   $("balloonInfo").textContent = `Pallone ${chosen}` + (age > 10 * 60000 && $("source").value === "live" ? " (dati non recenti)" : "");
   $("infoTable").innerHTML = [
     ["Quota", (p.alt / 1000).toFixed(2) + " km"],
     ["Velocità verticale", (p.vz >= 0 ? "+" : "") + p.vz.toFixed(1) + " m/s (" + motion + ")"],
     ["Direzione di movimento", (p.hd != null ? p.hd.toFixed(0) + "°" : "--") + " (orizzontale " + (p.vh * 3.6).toFixed(1) + " km/h)"],
-    ["Tempo stimato allo scoppio", burstS == null ? "non stimabile (non sale)" : Math.round(burstS / 60) + " min (scoppio a " + BURST_ALT / 1000 + " km)"],
+    burstRow,
     ["Dimensione apparente", apparentArcsec.toFixed(1) + " arcsec"],
     ["Magnitudine", "non calcolata"],
     ["Fase del pallone (dal Sole)", balloonPhase(p).illum + "% illuminata"],
@@ -456,43 +479,8 @@ $("centerMe").onclick = () => {
 };
 $("resetTest").onclick = () => { testAz = 0; testEl = 0; testOn = false; $("testInfo").textContent = "Test: non attivo"; showCal(); };
 
-// ===== Posizione Sole e Luna =====
-function sunAzEl(date) {
-  const d = (date - Date.UTC(2000, 0, 1, 12)) / 86400000;
-  const L = (280.46 + 0.9856474 * d) % 360, g = rad((357.528 + 0.9856003 * d) % 360);
-  const lam = rad(L + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g));
-  const eps = rad(23.439 - 0.0000004 * d);
-  const ra = Math.atan2(Math.cos(eps) * Math.sin(lam), Math.cos(lam));
-  const dec = Math.asin(Math.sin(eps) * Math.sin(lam));
-  const gmst = (18.697374558 + 24.06570982441908 * d) % 24;
-  const H = rad(((gmst * 15 + OBS.lon) % 360 + 360) % 360) - ra;
-  const φ = rad(OBS.lat);
-  const el = Math.asin(Math.sin(φ) * Math.sin(dec) + Math.cos(φ) * Math.cos(dec) * Math.cos(H));
-  const azS = Math.atan2(Math.sin(H), Math.cos(H) * Math.sin(φ) - Math.tan(dec) * Math.cos(φ));
-  return { az: (deg(azS) + 180 + 360) % 360, el: deg(el) };
-}
-// Luna: stima semplificata (precisione circa 1°, sufficiente per la calibrazione)
-function moonAzEl(date) {
-  const d = (date - Date.UTC(2000, 0, 1, 12)) / 86400000;
-  const L = rad((218.316 + 13.176396 * d) % 360);
-  const M = rad((134.963 + 13.064993 * d) % 360);
-  const F = rad((93.272 + 13.229350 * d) % 360);
-  const lon = L + rad(6.289) * Math.sin(M);
-  const lat = rad(5.128) * Math.sin(F);
-  const eps = rad(23.439 - 0.0000004 * d);
-  const ra = Math.atan2(Math.sin(lon) * Math.cos(eps) - Math.tan(lat) * Math.sin(eps), Math.cos(lon));
-  const dec = Math.asin(Math.sin(lat) * Math.cos(eps) + Math.cos(lat) * Math.sin(eps) * Math.sin(lon));
-  const gmst = (18.697374558 + 24.06570982441908 * d) % 24;
-  const H = rad(((gmst * 15 + OBS.lon) % 360 + 360) % 360) - ra;
-  const φ = rad(OBS.lat);
-  const el = Math.asin(Math.sin(φ) * Math.sin(dec) + Math.cos(φ) * Math.cos(dec) * Math.cos(H));
-  const azM = Math.atan2(Math.sin(H), Math.cos(H) * Math.sin(φ) - Math.tan(dec) * Math.cos(φ));
-  return { az: (deg(azM) + 180 + 360) % 360, el: deg(el) };
-}
-
 // ===== Calibrazione =====
 function saveCal() { localStorage.setItem("cal_v5", JSON.stringify({ sinSum, cosSum, n: calCount })); }
-// Calibra usando l'astro in cui è puntato il mirino (Sole o Luna scelti dall'utente)
 function calibrateOn(target) {
   const az = rawAzFiltered();
   if (az == null) { $("calInfo").textContent = "Sensori non attivi."; return; }
@@ -503,32 +491,27 @@ function calibrateOn(target) {
   saveCal(); showCal();
   $("calInfo").textContent += ` - ultima misura ${err.toFixed(1)}°`;
 }
-$("calBtn").onclick = () => calibrateOn("sun");
 $("calReset").onclick = () => { sinSum = cosSum = calCount = 0; saveCal(); showCal(); };
 $("calArBtn").onclick = () => {
-  // Nella vista AR: scegli Sole o Luna con conferma
-  const astro = confirm("OK = Calibra sulla Luna. Annulla = Calibra sul Sole (mai guardarlo senza filtro).") ? "moon" : "sun";
+  const astro = confirm("OK = disco della Luna. Annulla = disco del Sole.") ? "moon" : "sun";
   calibrateOn(astro);
 };
 
-// ===== Suono a bip, più veloci quanto più ci si avvicina =====
-// Lontano: bip radi e bassi. Vicino: bip rapidi. Centrato: soffio dolce continuo a intervalli.
+// ===== Suono: bip sempre più veloci avvicinandosi =====
 function soundFor(err) {
   if (!pointing || !audioCtx || audioCtx.state !== "running" || err == null) {
     if (beepTimer) { clearTimeout(beepTimer); beepTimer = null; }
     return;
   }
-  if (beepTimer) return;                       // il ciclo è già in corso, aggiorniamo solo l'intervallo
+  if (beepTimer) return;
   const cycle = () => {
-    if (!pointing) { beepTimer = null; return; }
-    if (lastBeepErr < 3) {
-      soffio(0.04, 0.6);
-      beepTimer = setTimeout(cycle, 900);       // centrato: soffio lento, non tono
-    } else {
-      bip(600 + Math.max(0, 60 - lastBeepErr) * 5, 0.08, 0.12);
-      const interval = Math.max(120, Math.min(1500, lastBeepErr * 25));
-      beepTimer = setTimeout(cycle, interval);
-    }
+    if (!pointing || lastBeepErr == null) { beepTimer = null; return; }
+    const e = lastBeepErr;
+    const pitch = e < 3 ? 1320 : 660 + Math.max(0, 60 - e) * 8;
+    bip(pitch, 0.07, 0.15);
+    // intervallo: da 1500 ms (lontano) a 80 ms (sul pallone)
+    const interval = Math.max(80, Math.min(1500, e * 25));
+    beepTimer = setTimeout(cycle, interval);
   };
   cycle();
 }
@@ -559,7 +542,7 @@ function loop() {
     $("arDelta").textContent = (dAz >= 0 ? "dx " : "sx ") + Math.abs(dAz).toFixed(1) + "°  " + (dEl >= 0 ? "su " : "giù ") + Math.abs(dEl).toFixed(1) + "°";
     $("arDelta").className = "big-num " + (centered ? "ok" : err < 10 ? "warn" : "bad");
     $("arDist").textContent = (g.slant / 1000).toFixed(0) + " km";
-    $("arHint").textContent = centered ? "Centrato: attiva il suono se vuoi" : "Gira il telefono verso il pallone" + (onScreen ? "" : " (fuori dallo schermo)");
+    $("arHint").textContent = centered ? "Centrato" : "Gira il telefono verso il pallone" + (onScreen ? "" : " (fuori dallo schermo)");
     $("distLabel").textContent = err.toFixed(1) + "°";
   }
 
