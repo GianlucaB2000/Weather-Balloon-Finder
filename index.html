@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Puntamento pallone v5</title>
+<title>Puntamento pallone v6</title>
 <style>
 :root{color-scheme:dark;--bg:#0b1020;--fg:#e8edf7;--dim:#8a94a8;--ok:#3ddc84;--warn:#ffb020;--bad:#ff5a5a;--card:#121a30;--line:#22304f}
 *{box-sizing:border-box}
@@ -46,8 +46,8 @@ pre{white-space:pre-wrap;word-break:break-all;font-size:11px;color:var(--dim);ma
 </head>
 <body>
 
-<h1>Puntamento pallone v5</h1>
-<div class="dim" id="status">Premi "Attiva sensori" per iniziare.</div>
+<h1>Puntamento pallone v6</h1>
+<div class="dim" id="status">v6 - Premi "Attiva sensori" per iniziare.</div>
 
 <div class="card">
   <div class="row"><button id="startBtn" class="big">Attiva sensori e suono</button></div>
@@ -112,7 +112,7 @@ pre{white-space:pre-wrap;word-break:break-all;font-size:11px;color:var(--dim);ma
 
 <div class="card">
   <button id="arBtn" class="big" disabled>Apri vista AR</button>
-  <div class="dim">Usa la fotocamera posteriore. Serve aver premuto "Attiva sensori" e scelto un pallone.</div>
+  <div class="dim">Usa la fotocamera posteriore. Serve aver premuto "Attiva sensori" e scelto un pallone. Il suono parte da solo.</div>
 </div>
 
 <div class="card">
@@ -154,6 +154,7 @@ const SH = "https://api.v2.sondehub.org/sondes/telemetry";
 const REFRESH_MS = 20000;
 const R = 6371000;
 const BURST_ALT = 32000;
+const SCALE_H = 8500;                // scala di altezza dell'atmosfera (m)
 const HFOV = 65, VFOV = 48;
 const DEADZONE = 0.3;
 
@@ -167,7 +168,7 @@ let pointing = false;
 let audioCtx = null, beepTimer = null, lastBeepErr = null;
 let replayStartWall = 0, replayStartTrack = 0, replayRunning = false, replayPaused = false, pausedAt = 0;
 let lastDisplay = 0, markerX = null, markerY = null;
-let sensorsOn = false;
+let sensorsOn = false, quatActive = false, absoluteSeen = false;
 
 const $ = id => document.getElementById(id);
 const rad = d => d * Math.PI / 180, deg = r => r * 180 / Math.PI;
@@ -185,6 +186,18 @@ function showCal() {
 showCal();
 
 // ===== Orientamento =====
+// Filtro comune: riceve azimut ed elevazione della direzione in cui punta la fotocamera
+function feedDir(az, el) {
+  const s = rad(az);
+  if (fEl == null) { fAzX = Math.sin(s); fAzY = Math.cos(s); fEl = el; return; }
+  const movement = Math.abs(angDiff(az, rawAzFiltered())) + Math.abs(el - fEl);
+  fVel += 0.2 * (movement - fVel);
+  const k = Math.min(0.25, Math.max(0.02, 0.02 + fVel * 0.05));
+  fAzX += k * (Math.sin(s) - fAzX);
+  fAzY += k * (Math.cos(s) - fAzY);
+  fEl += k * (el - fEl);
+}
+// Metodo di riserva: angoli di deviceorientation
 function camDirFromAngles(alpha, beta, gamma) {
   const a = rad(alpha), b = rad(beta), g = rad(gamma);
   const ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b), cg = Math.cos(g), sg = Math.sin(g);
@@ -196,14 +209,22 @@ function camDirFromAngles(alpha, beta, gamma) {
 function onOrientation(e) {
   if (e.alpha == null || e.beta == null || e.gamma == null) return;
   const d = camDirFromAngles(e.alpha, e.beta, e.gamma);
-  const s = rad(d.az);
-  if (fEl == null) { fAzX = Math.sin(s); fAzY = Math.cos(s); fEl = d.el; return; }
-  const movement = Math.abs(angDiff(d.az, rawAzFiltered())) + Math.abs(d.el - fEl);
-  fVel += 0.2 * (movement - fVel);
-  const k = Math.min(0.25, Math.max(0.02, 0.02 + fVel * 0.05));
-  fAzX += k * (Math.sin(s) - fAzX);
-  fAzY += k * (Math.cos(s) - fAzY);
-  fEl += k * (d.el - fEl);
+  feedDir(d.az, d.el);
+}
+// Sensore assoluto (quaternione, fusione giroscopio + accelerometro + magnetometro)
+// La fotocamera guarda nella direzione -Z del telefono: la ruotiamo nel sistema Est-Nord-Su.
+function feedQuat(q) {
+  const [x, y, z, w] = q;
+  const v = [0, 0, -1];
+  const u = [x, y, z];
+  const cross = (a, b) => [a[1]*b[2] - a[2]*b[1], a[2]*b[0] - a[0]*b[2], a[0]*b[1] - a[1]*b[0]];
+  const t = cross(u, v).map(c => 2 * c);
+  const ut = cross(u, t);
+  const r = [0, 1, 2].map(i => v[i] + w * t[i] + ut[i]);
+  const E = r[0], N = r[1], U = r[2];
+  const az = (deg(Math.atan2(E, N)) + 360) % 360;
+  const el = deg(Math.asin(Math.max(-1, Math.min(1, U))));
+  feedDir(az, el);
 }
 function rawAzFiltered() { return fEl == null ? null : (deg(Math.atan2(fAzX, fAzY)) + 360) % 360; }
 function camAz() { const r = rawAzFiltered(); return r == null ? null : (r + currentOffset() + testAz + 360) % 360; }
@@ -241,8 +262,6 @@ function bip(freq, dur, vol) {
 }
 
 // ===== Sensori =====
-// Su Android il permesso va richiesto con un tocco: lo fa il pulsante Attiva sensori.
-// Dopo il primo tocco i sensori restano attivi finché la pagina è aperta.
 async function startSensors() {
   if (sensorsOn) return;
   ensureAudio();
@@ -256,10 +275,23 @@ async function startSensors() {
     return;
   }
   sensorsOn = true;
-  let absoluteSeen = false;
-  window.addEventListener("deviceorientationabsolute", e => { absoluteSeen = true; onOrientation(e); }, true);
-  window.addEventListener("deviceorientation", e => { if (!absoluteSeen) onOrientation(e); }, true);
-  $("status").textContent = "Sensori e suono attivi.";
+
+  // Sensore assoluto ad alta precisione, se il browser lo supporta
+  if ("AbsoluteOrientationSensor" in window) {
+    try {
+      const qs = new AbsoluteOrientationSensor({ frequency: 60 });
+      qs.addEventListener("reading", () => { quatActive = true; feedQuat(qs.quaternion); });
+      qs.addEventListener("error", e => { quatActive = false; $("status").textContent = "Sensore preciso non disponibile (" + e.error.name + "), uso quello standard."; });
+      qs.start();
+    } catch (e) {
+      $("status").textContent = "Sensore preciso non avviabile, uso quello standard.";
+    }
+  }
+  // Metodo standard, usato solo se il sensore preciso non è attivo
+  window.addEventListener("deviceorientationabsolute", e => { absoluteSeen = true; if (!quatActive) onOrientation(e); }, true);
+  window.addEventListener("deviceorientation", e => { if (!absoluteSeen && !quatActive) onOrientation(e); }, true);
+
+  $("status").textContent = "v6 - Sensori e suono attivi.";
   $("startBtn").textContent = "Sensori attivi";
   $("arBtn").disabled = false;
   refresh();
@@ -299,7 +331,7 @@ async function refresh() {
       sondes[serial] = pts[pts.length - 1];
     }
     renderList();
-    $("status").textContent = `Aggiornato alle ${new Date().toLocaleTimeString("it-IT")} - palloni: ${Object.keys(sondes).length}`;
+    $("status").textContent = `v6 - Aggiornato alle ${new Date().toLocaleTimeString("it-IT")} - palloni: ${Object.keys(sondes).length}`;
   } catch (err) {
     $("status").textContent = "Errore dati: " + err.message;
   }
@@ -431,6 +463,7 @@ function moonAzEl(date) {
 }
 
 // ===== Info pallone =====
+// Fase del pallone: angolo Sole-pallone visto dall'osservatore
 function balloonPhase(p) {
   const sun = sunAzEl(Date.now());
   const bal = aimTo(p.lat, p.lon, p.alt);
@@ -441,6 +474,14 @@ function balloonPhase(p) {
   const illum = Math.round((1 + Math.cos(rad(180 - sepDeg))) / 2 * 100);
   return { illum };
 }
+// Tempo di discesa con densità dell'aria che cresce scendendo.
+// La velocità di discesa è proporzionale a 1/sqrt(densità), e la densità cala con
+// exp(-h/H). Integrando da quota h0 a terra si ottiene: t = 2H (exp(h0/2H) - 1) / |vz|.
+function descentMinutes(alt, vz) {
+  const h0 = Math.max(0, alt);
+  const k = 2 * SCALE_H;
+  return k * (Math.exp(h0 / k) - 1) / Math.abs(vz) / 60;
+}
 function updateInfo() {
   const p = currentPoint();
   if (!p) { $("balloonInfo").textContent = "Nessun pallone selezionato."; $("infoTable").innerHTML = ""; return; }
@@ -449,12 +490,12 @@ function updateInfo() {
   const motion = p.vz > 0.1 ? "in salita" : p.vz < -0.1 ? "in discesa" : "stabile";
   const age = Date.now() - p.ts;
 
-  // Tempo allo scoppio se sale sotto quota di scoppio; tempo all'atterraggio se scende
   let timeRow;
   if (p.vz > 0.1 && p.alt < BURST_ALT) {
     timeRow = ["Tempo stimato allo scoppio", Math.round((BURST_ALT - p.alt) / p.vz / 60) + " min (scoppio a " + BURST_ALT / 1000 + " km)"];
   } else if (p.vz < -0.5) {
-    timeRow = ["Tempo stimato all'atterraggio", Math.round(p.alt / -p.vz / 60) + " min (stima con la velocità attuale)"];
+    const simple = Math.round(p.alt / -p.vz / 60);
+    timeRow = ["Tempo stimato all'atterraggio", Math.round(descentMinutes(p.alt, p.vz)) + " min (con densità dell'aria; divisione semplice: " + simple + " min)"];
   } else {
     timeRow = ["Tempo stimato", "non stimabile"];
   }
@@ -508,7 +549,7 @@ $("calArBtn").onclick = () => {
   calibrateOn(astro);
 };
 
-// ===== Suono: bip sempre più veloci avvicinandosi =====
+// ===== Suono: bip più veloci avvicinandosi, silenzio al centro =====
 function soundFor(err) {
   if (!pointing || !audioCtx || audioCtx.state !== "running" || err == null) {
     if (beepTimer) { clearTimeout(beepTimer); beepTimer = null; }
@@ -518,11 +559,13 @@ function soundFor(err) {
   const cycle = () => {
     if (!pointing || lastBeepErr == null) { beepTimer = null; return; }
     const e = lastBeepErr;
-    const pitch = e < 3 ? 1000 : 660 + Math.max(0, 60 - e) * 6;
-    bip(pitch, 0.08, 0.12);
-    // sul pallone: intervallo lungo (~1 bip al secondo), lontano: bip radi
-    const interval = e < 3 ? 1000 : Math.max(400, Math.min(1500, e * 25));
-    beepTimer = setTimeout(cycle, interval);
+    if (e < 3) {                              // centrato: nessun suono, controlla di nuovo tra poco
+      beepTimer = setTimeout(cycle, 200);
+      return;
+    }
+    bip(700, 0.07, 0.1);
+    // più è lontano, più intervallo lungo: da 120 ms (vicino) a 1200 ms (lontano)
+    beepTimer = setTimeout(cycle, Math.max(120, Math.min(1200, e * 20)));
   };
   cycle();
 }
@@ -576,12 +619,20 @@ function loop() {
 }
 
 // ===== Vista AR =====
+function setPointing(on) {
+  pointing = on;
+  $("pointBtn").classList.toggle("active", on);
+  $("pointBtn").textContent = on ? "Suono: ON (tocca per spegnere)" : "Suono: OFF (tocca per attivare)";
+}
 async function openAR() {
+  ensureAudio();                              // prima dell'await, mentre il tocco è ancora valido
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
     $("video").srcObject = stream;
     await $("video").play();
     $("ar").style.display = "block";
+    setPointing(true);                        // suono automatico in AR
+    ensureAudio();
     showCal();
   } catch (err) {
     $("status").textContent = "Fotocamera non disponibile: " + err.message;
@@ -593,17 +644,12 @@ function closeAR() {
   $("video").srcObject = null;
   $("ar").style.display = "none";
   $("calHelp").style.display = "none";
-  pointing = false;
-  $("pointBtn").classList.remove("active");
-  $("pointBtn").textContent = "Suono: OFF (tocca per attivare)";
+  setPointing(false);
   soundFor(null);
 }
 
-const pb = $("pointBtn");
-pb.addEventListener("click", () => {
-  pointing = !pointing;
-  pb.classList.toggle("active", pointing);
-  pb.textContent = pointing ? "Suono: ON (tocca per spegnere)" : "Suono: OFF (tocca per attivare)";
+$("pointBtn").addEventListener("click", () => {
+  setPointing(!pointing);
   if (pointing) ensureAudio();
 });
 
