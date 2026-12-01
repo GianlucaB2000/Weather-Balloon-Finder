@@ -746,17 +746,11 @@ async function groundAt(lat, lon) {
   return h;
 }
 // Differenza tra altezza GPS e livello del mare (geoide), misurata sul decollo
+// v29: il decollo non viene più usato. Il geoide è un valore fisso (da verificare
+// con EGM96 sull'area di Puglia; lo script Python lo calcola con pyproj).
+const GEOIDE_STIMATO_M = 47; // ipotesi di partenza, NON verificata
 async function geoidOffset(serial) {
-  if (offsetCache[serial] !== undefined) return offsetCache[serial];
-  const tr = tracks[serial] || [];
-  const first = tr[0];
-  if (!first) throw new Error("nessun dato");
-  if (first.alt >= LOW_ALT) throw new Error("il decollo non è nella storia ricevuta");
-  const g = await groundAt(first.lat, first.lon);
-  const N = first.alt - g;
-  if (N < -120 || N > 90) throw new Error("calibrazione non plausibile (" + N.toFixed(0) + " m)");
-  offsetCache[serial] = N;
-  return N;
+  return GEOIDE_STIMATO_M;
 }
 
 // ===== Modello di discesa (come previsione_radiosonda, in JavaScript) =====
@@ -1029,9 +1023,9 @@ async function modelloRicerca(serial,N){
   const last=desc[desc.length-1];
   if(desc.length<10)throw new Error("discesa troppo corta");
   const wd=windBinsDetailed(windSamplesForPhase(desc,N,"descent"));
-  const wa=windBinsDetailed(windSamplesForPhase(asc,N,"ascent"));
+  const wa=[]; // v29: la salita non viene più usata per il vento
   if(wd.length<2)throw new Error("vento in discesa non misurabile");
-  const wm=combineWindBins(wd,wa);
+  const wm=wd; // v29: solo vento misurato in discesa
   let vb=verticalBinsDetailed(desc,N);if(!vb.length)throw new Error("velocità verticale insufficiente");
   let terrain=await groundAt(last.lat,last.lon),w=wm;
   let det=integraDiscesa(last,N,terrain,w.map(q=>({h:q.h,ve:q.ve,vn:q.vn})),vb.map(q=>({h:q.h,v:q.v})));
