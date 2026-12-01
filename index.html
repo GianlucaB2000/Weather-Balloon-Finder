@@ -25,11 +25,17 @@ pre{white-space:pre-wrap;word-break:break-all;font-size:11px;color:var(--dim);ma
 #ar{position:fixed;inset:0;display:none;background:#000;z-index:10}
 #ar video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 #marker{position:absolute;width:60px;height:60px;margin:-30px 0 0 -30px;border:3px solid var(--ok);border-radius:50%;pointer-events:none;display:none}
-#marker.off{border-color:var(--warn)}
-#arrowWrap{position:absolute;left:50%;top:38%;width:160px;height:160px;margin:-80px 0 0 -80px;pointer-events:none;display:none}
+#arrowWrap{position:absolute;left:50%;top:38%;width:90px;height:90px;margin:-45px 0 0 -45px;pointer-events:none;display:none}
 #arrowWrap svg{width:100%;height:100%}
 #centered{position:absolute;left:0;right:0;top:38%;text-align:center;margin-top:-20px;font-size:26px;font-weight:700;color:var(--ok);text-shadow:0 0 8px #000;display:none;pointer-events:none}
-#crosshair{position:absolute;left:50%;top:50%;width:30px;height:30px;margin:-15px 0 0 -15px;border:1px dashed rgba(255,255,255,.5);border-radius:50%;pointer-events:none}
+#crosshair{position:absolute;left:50%;top:50%;width:60px;height:60px;margin:-30px 0 0 -30px;border:2px solid rgba(255,255,255,.8);border-radius:50%;pointer-events:none}
+#crosshair .dot{position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;background:#fff;border-radius:50%}
+#crosshair .tick{position:absolute;background:rgba(255,255,255,.8)}
+#crosshair .t{left:50%;top:-18px;width:1px;height:12px}
+#crosshair .b{left:50%;bottom:-18px;width:1px;height:12px}
+#crosshair .l{top:50%;left:-18px;height:1px;width:12px}
+#crosshair .r{top:50%;right:-18px;height:1px;width:12px}
+#distLabel{position:absolute;left:50%;top:calc(50% + 40px);transform:translateX(-50%);font-size:14px;font-weight:700;color:#fff;text-shadow:0 0 6px #000;pointer-events:none}
 #arClose{position:absolute;top:env(safe-area-inset-top,0px);right:8px;margin-top:8px;background:rgba(18,26,48,.9)}
 #arHud{position:absolute;left:0;right:0;bottom:0;padding:12px;background:rgba(0,0,0,.65);color:#fff}
 #pointBtn{width:100%;padding:22px;font-size:18px;background:#1d3a2a;border-color:var(--ok);user-select:none;-webkit-user-select:none}
@@ -115,8 +121,9 @@ pre{white-space:pre-wrap;word-break:break-all;font-size:11px;color:var(--dim);ma
 
 <div id="ar">
   <video id="video" playsinline muted></video>
-  <div id="crosshair"></div>
+  <div id="crosshair"><span class="tick t"></span><span class="tick b"></span><span class="tick l"></span><span class="tick r"></span><span class="dot"></span></div>
   <div id="marker"></div>
+  <div id="distLabel"></div>
   <div id="arrowWrap">
     <svg viewBox="0 0 100 100"><polygon points="50,6 86,70 62,70 62,94 38,94 38,70 14,70" fill="#ffb020" stroke="#000" stroke-width="2"/></svg>
   </div>
@@ -129,7 +136,7 @@ pre{white-space:pre-wrap;word-break:break-all;font-size:11px;color:var(--dim);ma
       <div><div class="dim" style="color:#bbb">Distanza</div><div class="big-num" id="arDist">--</div></div>
     </div>
     <div class="dim" id="arHint" style="color:#ddd">--</div>
-    <button id="pointBtn">Tieni premuto per puntare (suono attivo)</button>
+    <button id="pointBtn">Suono: OFF (tocca per attivare)</button>
   </div>
 </div>
 
@@ -143,7 +150,7 @@ const OBS = { lat: 40.0146, lon: 18.1700, h: 50 };
 const SH = "https://api.v2.sondehub.org/sondes/telemetry";
 const REFRESH_MS = 20000;
 const R = 6371000;
-const BURST_ALT = 30000;
+const BURST_ALT = 32000;
 const HFOV = 65, VFOV = 48;
 const SMOOTH = 0.08;
 const DEADZONE = 0.3;
@@ -368,31 +375,34 @@ $("source").onchange = () => {
 };
 
 // ===== Info pallone =====
-function moonPhase(date) {
-  const synodic = 29.530588853;
-  const ref = Date.UTC(2000, 0, 6, 18, 14);
-  const days = (date - ref) / 86400000;
-  const age = ((days % synodic) + synodic) % synodic;
-  return { age: age.toFixed(1), illum: Math.round((1 - Math.cos(2 * Math.PI * age / synodic)) / 2 * 100) };
+function balloonPhase(p) {
+  const sun = sunAzEl(Date.now());
+  const bal = aimTo(p.lat, p.lon, p.alt);
+  const aS = rad(sun.az), eS = rad(sun.el);
+  const aB = rad(bal.az), eB = rad(bal.el);
+  // angolo Sole-pallone visto dall'osservatore: 0° = pallone tra noi e il Sole
+  const cosSep = Math.sin(eS) * Math.sin(eB) + Math.cos(eS) * Math.cos(eB) * Math.cos(aS - aB);
+  const sepDeg = deg(Math.acos(Math.max(-1, Math.min(1, cosSep))));
+  const illum = Math.round((1 + Math.cos(rad(180 - sepDeg))) / 2 * 100);
+  return { illum, sepDeg: sepDeg.toFixed(0) };
 }
 function updateInfo() {
   const p = currentPoint();
   if (!p) { $("balloonInfo").textContent = "Nessun pallone selezionato."; $("infoTable").innerHTML = ""; return; }
   const g = aimTo(p.lat, p.lon, p.alt);
   const burstS = p.vz > 0.1 ? Math.max(0, (BURST_ALT - p.alt) / p.vz) : null;
-  const apparentArcmin = (2 / g.slant) * 180 / Math.PI * 60;
-  const moon = moonPhase(Date.now());
+  const apparentArcsec = (2 / g.slant) * 180 / Math.PI * 3600;
   const motion = p.vz > 0.1 ? "in salita" : p.vz < -0.1 ? "in discesa" : "stabile";
   const age = Date.now() - p.ts;
   $("balloonInfo").textContent = `Pallone ${chosen}` + (age > 10 * 60000 && $("source").value === "live" ? " (dati non recenti)" : "");
   $("infoTable").innerHTML = [
     ["Quota", (p.alt / 1000).toFixed(2) + " km"],
     ["Velocità verticale", (p.vz >= 0 ? "+" : "") + p.vz.toFixed(1) + " m/s (" + motion + ")"],
-    ["Direzione di movimento", (p.hd != null ? p.hd.toFixed(0) + "°" : "--") + " (orizzontale " + p.vh.toFixed(1) + " m/s)"],
+    ["Direzione di movimento", (p.hd != null ? p.hd.toFixed(0) + "°" : "--") + " (orizzontale " + (p.vh * 3.6).toFixed(1) + " km/h)"],
     ["Tempo stimato allo scoppio", burstS == null ? "non stimabile (non sale)" : Math.round(burstS / 60) + " min (scoppio a " + BURST_ALT / 1000 + " km)"],
-    ["Dimensione apparente", apparentArcmin.toFixed(1) + " arcmin"],
+    ["Dimensione apparente", apparentArcsec.toFixed(1) + " arcsec"],
     ["Magnitudine", "non calcolata"],
-    ["Fase della Luna", moon.illum + "% illuminata (età " + moon.age + " giorni)"],
+    ["Fase del pallone (dal Sole)", balloonPhase(p).illum + "% illuminata"],
     ["Distanza", (g.slant / 1000).toFixed(1) + " km"],
   ].map(([k, v]) => `<tr><td class="dim">${k}</td><td>${v}</td></tr>`).join("");
 }
@@ -495,8 +505,8 @@ function loop() {
     $("arDelta").textContent = (dAz >= 0 ? "dx " : "sx ") + Math.abs(dAz).toFixed(1) + "°  " + (dEl >= 0 ? "su " : "giù ") + Math.abs(dEl).toFixed(1) + "°";
     $("arDelta").className = "big-num " + (centered ? "ok" : err < 10 ? "warn" : "bad");
     $("arDist").textContent = (g.slant / 1000).toFixed(0) + " km";
-    $("arHint").textContent = centered ? "Centrato: tieni premuto per il suono"
-      : "Gira il telefono verso la freccia" + (onScreen ? "" : " (fuori dallo schermo)");
+    $("arHint").textContent = centered ? "Centrato: attiva il suono se vuoi" : "Gira il telefono verso il pallone" + (onScreen ? "" : " (fuori dallo schermo)");
+    $("distLabel").textContent = err.toFixed(1) + "°";
   }
 
   const arrow = $("arrowWrap");
@@ -511,7 +521,7 @@ function loop() {
     if (markerX == null || Math.hypot(x - markerX, y - markerY) > DEADZONE * (W / HFOV)) { markerX = x; markerY = y; }
     m.style.display = "block";
     m.style.left = markerX + "px"; m.style.top = markerY + "px";
-    m.className = centered ? "" : "off";
+    m.style.borderColor = centered ? "#3ddc84" : err < 10 ? "#ffb020" : "#ff5a5a";
   } else { m.style.display = "none"; markerX = null; }
 
   soundFor(err);
@@ -534,14 +544,21 @@ function closeAR() {
   if (s) s.getTracks().forEach(t => t.stop());
   $("video").srcObject = null;
   $("ar").style.display = "none";
-  pointing = false; $("pointBtn").classList.remove("active");
+  pointing = false;
+  $("pointBtn").classList.remove("active");
+  $("pointBtn").textContent = "Suono: OFF (tocca per attivare)";
   stopAllSound();
 }
+
+// Suono: un tocco accende, un tocco spegne
 const pb = $("pointBtn");
-pb.addEventListener("pointerdown", e => { e.preventDefault(); ensureAudio(); pointing = true; pb.classList.add("active"); });
-["pointerup", "pointercancel", "pointerleave"].forEach(ev => pb.addEventListener(ev, () => {
-  pointing = false; pb.classList.remove("active"); stopAllSound();
-}));
+pb.addEventListener("click", () => {
+  pointing = !pointing;
+  pb.classList.toggle("active", pointing);
+  pb.textContent = pointing ? "Suono: ON (tocca per spegnere)" : "Suono: OFF (tocca per attivare)";
+  if (!pointing) stopAllSound();
+  else ensureAudio();
+});
 
 $("startBtn").onclick = startSensors;
 $("refreshBtn").onclick = refresh;
