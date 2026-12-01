@@ -71,7 +71,7 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
 </head>
 <body>
 
-<h1>Puntamento pallone v38</h1>
+<h1>Puntamento pallone v35</h1>
 <div class="dim" id="status">v35 - Avvio in corso.</div>
 
 <div class="card">
@@ -247,6 +247,7 @@ function edgeThresholdDeg() {
 }
 const FRESH_MS = 3 * 3600 * 1000;
 const REPLAY_SPEED = 10;
+const COL_NEXT = "#c08bff";
 const COL_ASC = "#4da3ff", COL_DESC = "#ff8c1a", COL_BURST = "#ff4fd8", COL_LAUNCH = "#7CFC00", COL_VIEW = "#ffffff", COL_LAND_CORR = "#ffe14d";
 const MAX_PAST_PTS = 4000, MAX_PRED_PTS = 2000, MAX_OTHER_PTS = 300;
 const BAL_D0 = 1.5, BAL_D_TOP = 6.5, BAL_Z_TOP = 32000, CHUTE_D = 0.55;
@@ -274,130 +275,99 @@ let replayStartWall = 0, replayStartTrack = 0, replayRunning = false, replayPaus
 let lastDisplay = 0, lastAltDisplay = 0, markerX = null, markerY = null;
 let sensorsOn = false, quatActive = false, absoluteSeen = false;
 let astroNow = { sun: null, moon: null }, lastAstro = 0;
-// ===== Database globale dei siti di lancio SondeHub =====
-// SondeHub /sites fornisce position come [LONGITUDINE, LATITUDINE].
-// Il database viene aggiornato all'avvio e poi ogni 24 ore. La cache locale
-// e i due siti noti restano disponibili se la rete/API non risponde.
+// ===== Siti di lancio: database globale SondeHub (v38) =====
 const SITES_URL = "https://api.v2.sondehub.org/sites";
-const SITES_REFRESH_MS = 24 * 60 * 60 * 1000;
-const SITES_CACHE_KEY = "sondehub_launch_sites_v1";
-const FALLBACK_LAUNCH_SITES = [
-  { name: "Lecce Galatina (WMO 16332)", station: "16332", lat: 40.2385, lon: 18.1377, alt: 15 },
-  { name: "S. Pietro Capofiume (Bologna)", lat: 44.6542, lon: 11.6230, alt: 11 }
+const SITES_KEY = "sites_v38";
+const SITES_TTL = 24 * 3600e3;
+// Riserva usata solo se né il server né la cache sono disponibili
+const FALLBACK_SITES = [
+  { id: "16332", name: "Lecce Galatina (WMO 16332)", lat: 40.2385, lon: 18.1377, alt: 0, times: null },
+  { id: "16144", name: "S. Pietro Capofiume (Bologna)", lat: 44.6542, lon: 11.6230, alt: 0, times: null }
 ];
-let launchSites = FALLBACK_LAUNCH_SITES.slice();
-let launchSitesUpdatedAt = 0;
-let launchSitesSource = "elenco di riserva";
-let launchSitesPromise = null;
-
-function normalizeLaunchSites(raw) {
-  const entries = Array.isArray(raw)
-    ? raw.map((site, i) => [String(i), site])
-    : Object.entries(raw || {});
-  const out = [];
-  for (const [id, site] of entries) {
-    if (!site || typeof site !== "object") continue;
-    // L'API SondeHub documenta position=[lon,lat], non [lat,lon].
-    const pos = Array.isArray(site.position) ? site.position : null;
-    const lon = Number(pos ? pos[0] : site.lon);
-    const lat = Number(pos ? pos[1] : site.lat);
-    const alt = Number(site.alt);
-    if (!Number.isFinite(lat) || !Number.isFinite(lon) ||
-        lat < -90 || lat > 90 || lon < -180 || lon > 180) continue;
-    out.push({
-      name: String(site.station_name || site.name || ("Stazione " + (site.station || id))),
-      station: String(site.station || id),
-      lat, lon,
-      alt: Number.isFinite(alt) ? alt : 0,
-      times: Array.isArray(site.times) ? site.times : []
-    });
-  }
-  return out;
+let SITES = FALLBACK_SITES;
+let sitesSource = "di riserva";
+// position del database è [longitudine, latitudine]
+function normSite(s) {
+  const p = Array.isArray(s.position) ? s.position : null;
+  if (!p || p.length < 2) return null;
+  const lon = Number(p[0]), lat = Number(p[1]);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+  return { id: String(s.station || ""), name: s.station_name || s.station || "sito", lat, lon, alt: Number(s.alt) || 0, times: s.times ?? null };
 }
-
-function loadCachedLaunchSites() {
+async function loadSites() {
+  let cached = null;
+  try { cached = JSON.parse(localStorage.getItem(SITES_KEY) || "null"); } catch (e) { cached = null; }
+  const cacheOk = cached && Array.isArray(cached.list) && cached.list.length;
+  if (cacheOk) { SITES = cached.list; sitesSource = "cache"; }
   try {
-    const cached = JSON.parse(localStorage.getItem(SITES_CACHE_KEY) || "null");
-    if (cached && Array.isArray(cached.sites) && cached.sites.length) {
-      const parsed = normalizeLaunchSites(cached.sites);
-      if (parsed.length) {
-        launchSites = parsed;
-        launchSitesUpdatedAt = Number(cached.updatedAt) || 0;
-        launchSitesSource = "cache locale";
-      }
-    }
-  } catch (e) {}
-}
-loadCachedLaunchSites();
-
-async function refreshLaunchSites(force = false) {
-  if (launchSitesPromise) return launchSitesPromise;
-  if (!force && launchSitesUpdatedAt &&
-      Date.now() - launchSitesUpdatedAt < SITES_REFRESH_MS) return launchSites;
-  launchSitesPromise = (async () => {
-    try {
-      const r = await fetch(SITES_URL, { cache: "no-store" });
-      if (!r.ok) throw new Error("HTTP " + r.status);
-      const data = await r.json();
-      const sites = normalizeLaunchSites(data);
-      if (!sites.length) throw new Error("database vuoto o coordinate non valide");
-      launchSites = sites;
-      launchSitesUpdatedAt = Date.now();
-      launchSitesSource = "SondeHub live";
-      try {
-        localStorage.setItem(SITES_CACHE_KEY, JSON.stringify({
-          updatedAt: launchSitesUpdatedAt,
-          sites: launchSites
-        }));
-      } catch (e) {}
-      return launchSites;
-    } catch (e) {
-      // Mantiene la cache o l'elenco di riserva senza bloccare la previsione.
-      launchSitesSource += " (offline: " + e.message + ")";
-      return launchSites;
-    } finally {
-      launchSitesPromise = null;
-    }
-  })();
-  return launchSitesPromise;
-}
-
-function nearestSite() {
-  let best = null;
-  for (const s of launchSites) {
-    const d = aimTo(s.lat, s.lon, s.alt || 0).slant / 1000;
-    if (!best || d < best.d) best = { ...s, d };
+    const r = await fetch(SITES_URL);
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const arr = await r.json();
+    const list = (Array.isArray(arr) ? arr : []).map(normSite).filter(Boolean);
+    if (!list.length) throw new Error("database vuoto");
+    SITES = list; sitesSource = "SondeHub";
+    try { localStorage.setItem(SITES_KEY, JSON.stringify({ ts: Date.now(), list })); } catch (e) {}
+  } catch (e) {
+    if (!cacheOk) { SITES = FALLBACK_SITES; sitesSource = "di riserva"; }
   }
-  // Nessun limite geografico: viene considerato il sito più vicino in tutto il database.
+  nextLaunchCache = null;
+  refreshNextLaunch();
+}
+// Sito più vicino alla posizione GPS in tutto il database (nessun limite di distanza)
+function nearestSite() {
+  if (!Number.isFinite(OBS.lat) || !Number.isFinite(OBS.lon)) return null;
+  let best = null;
+  for (const s of SITES) {
+    const d = aimTo(s.lat, s.lon, 0).slant / 1000;
+    if (Number.isFinite(d) && (!best || d < best.d)) best = { ...s, d };
+  }
   return best;
 }
-// Prossimo lancio: orari indicati dall'utente, 11 e 23 UTC
-function nextLaunchTime() {
+// Orari di lancio dal campo times: restituisce minuti del giorno UTC, o null se non interpretabili
+function parseLaunchMinutes(times) {
+  if (!times) return null;
+  const mins = new Set();
+  const scan = (v) => {
+    if (typeof v === "string") {
+      const m = v.match(/(\d{1,2}):(\d{2})/);
+      if (m && +m[1] < 24 && +m[2] < 60) mins.add(+m[1] * 60 + +m[2]);
+    } else if (Array.isArray(v)) v.forEach(scan);
+    else if (v && typeof v === "object") Object.values(v).forEach(scan);
+  };
+  scan(times);
+  return mins.size ? [...mins].sort((a, b) => a - b) : null;
+}
+// Prossimo lancio. Usa gli orari della stazione; 11 e 23 UTC solo come ripiego dichiarato
+function nextLaunchTime(site) {
   const now = new Date();
+  const mins = parseLaunchMinutes(site && site.times);
+  const fallback = !(mins && mins.length);
+  const usable = fallback ? [11 * 60, 23 * 60] : mins;
   const midnight = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
   for (let k = 0; k < 3; k++) {
-    for (const hh of [11, 23]) {
-      const t = midnight + (k * 24 + hh) * 3600e3;
-      if (t > now.getTime()) return t;
+    for (const m of usable) {
+      const t = midnight + k * 864e5 + m * 60e3;
+      if (t > now.getTime()) return { t, fallback };
     }
   }
   return null;
 }
 let nextLaunchCache = null;
 async function refreshNextLaunch() {
-  await refreshLaunchSites();
   const site = nearestSite();
-  const t = nextLaunchTime();
-  if (!site || !t) return;
+  if (!site) return;
+  const nt = nextLaunchTime(site);
+  if (!nt) return;
+  const t = nt.t;
   if (nextLaunchCache && nextLaunchCache.site === site.name && nextLaunchCache.t === t && nextLaunchCache.err !== "in corso") return;
-  nextLaunchCache = { site: site.name, t, err: "in corso" };
+  nextLaunchCache = { site: site.name, t, fallback: nt.fallback, err: "in corso" };
   try {
     const params = new URLSearchParams({
       profile: "standard_profile",
       launch_datetime: new Date(t).toISOString().replace(/\.\d{3}Z$/, "Z"),
       launch_latitude: site.lat.toFixed(5),
       launch_longitude: site.lon.toFixed(5),
-      launch_altitude: String(Math.max(0, Math.round(Number(site.alt) || 0))),
+      launch_altitude: String(Math.round(site.alt)),
       ascent_rate: "5.00",
       burst_altitude: String(BURST_ALT),
       descent_rate: "5.00"
@@ -408,9 +378,15 @@ async function refreshNextLaunch() {
     const pts = tawhiriParse(JSON.parse(text));
     if (!pts.length) throw new Error("nessun punto");
     const last = pts[pts.length - 1];
-    nextLaunchCache = { site: site.name, t, err: null, landing: { ts: last.ts, lat: last.lat, lon: last.lon } };
+    const top = pts.reduce((b, p) => (p.alt > b.alt ? p : b), pts[0]);
+    nextLaunchCache = {
+      site: site.name, t, fallback: nt.fallback, err: null,
+      pts,
+      burst: { ts: top.ts, lat: top.lat, lon: top.lon, alt: top.alt },
+      landing: { ts: last.ts, lat: last.lat, lon: last.lon, alt: last.alt }
+    };
   } catch (e) {
-    nextLaunchCache = { site: site.name, t, err: e.message };
+    nextLaunchCache = { site: site.name, t, fallback: nt.fallback, err: e.message };
   }
   updateInfo();
 }
@@ -770,7 +746,7 @@ async function refresh() {
     if (chosen) await fetchSerialTrack(chosen).catch(() => {});
     renderList();
     refreshHistories();
-    $("status").textContent = `v38 - Aggiornato alle ${new Date().toLocaleTimeString("it-IT")} - palloni: ${Object.keys(sondes).length}`;
+    $("status").textContent = `v35 - Aggiornato alle ${new Date().toLocaleTimeString("it-IT")} - palloni: ${Object.keys(sondes).length}`;
     if (chosen) {
       if ($("source").value === "live") refreshForecast(chosen);
       refreshLanding(chosen);
@@ -1741,6 +1717,16 @@ function drawHorizon(az, el) {
   }
 }
 
+// Prossimo lancio previsto: tratteggio viola, distinto dai palloni già in volo
+function drawNextLaunch(az, el) {
+  const nl = nextLaunchCache;
+  if (!nl || !nl.pts || !nl.pts.length) return;
+  strokePath(nl.pts, COL_NEXT, [4, 6], az, el);
+  const tag = nl.fallback ? "orario indicativo" : "previsto";
+  if (nl.burst) drawMark(nl.burst, COL_NEXT, "SCOPPIO (prossimo lancio)", (nl.burst.alt / 1000).toFixed(1) + " km · " + clockAt(nl.burst.ts) + " " + tag, az, el, false);
+  if (nl.landing) drawMark(nl.landing, COL_NEXT, "ATTERRAGGIO (prossimo lancio)", clockAt(nl.landing.ts) + " " + tag, az, el, false);
+}
+
 function drawTrail(az, el) {
   const W = window.innerWidth, H = window.innerHeight;
   trailCtx.clearRect(0, 0, W, H);
@@ -1748,6 +1734,7 @@ function drawTrail(az, el) {
   if (az == null) return;
   drawHorizon(az, el);
   drawOtherTracks(az, el);
+  drawNextLaunch(az, el);
   if (!trail) return;
   strokeBanded(trail.past, az, el);
   strokePath(trail.ascent, COL_ASC, [10, 7], az, el);
@@ -1850,10 +1837,9 @@ function updateInfo() {
   const launch = trail && trail.launch;
   const site = nearestSite();
   const nl = nextLaunchCache;
-  const siteRow = site ? ["Sito di lancio più vicino", site.name + " · " + site.d.toFixed(0) + " km da te"] : null;
-  const sitesDbRow = ["Database siti di lancio", launchSites.length + " stazioni · " + launchSitesSource];
+  const siteRow = site ? ["Sito di lancio più vicino", site.name + " · " + site.d.toFixed(0) + " km da te (database: " + sitesSource + ")"] : null;
   const nextRow = nl && nl.landing
-    ? ["Prossimo lancio (previsto)", clockAt(nl.t) + " UTC locale · atterraggio previsto " + clockAt(nl.landing.ts) + " a " + (aimTo(nl.landing.lat, nl.landing.lon, 0).slant / 1000).toFixed(0) + " km da te"]
+    ? ["Prossimo lancio (previsto)", nl.site + " · " + clockAt(nl.t) + (nl.fallback ? " (orario indicativo)" : "") + " · atterraggio previsto " + clockAt(nl.landing.ts) + " a " + (aimTo(nl.landing.lat, nl.landing.lon, 0).slant / 1000).toFixed(0) + " km da te"]
     : nl && nl.err && nl.err !== "in corso" ? ["Prossimo lancio (previsto)", "non disponibile: " + nl.err] : null;
   const launchRow = launch
     ? ["Decollo (dai dati)", "alle " + clockAt(launch.ts) + " (" + launch.lat.toFixed(4) + ", " + launch.lon.toFixed(4) + ")"]
@@ -1876,7 +1862,6 @@ function updateInfo() {
     ["Direzione di movimento", (p.hd != null ? p.hd.toFixed(0) + "°" : "--") + " (orizzontale " + (p.vh * 3.6).toFixed(1) + " km/h)"],
     launchRow,
     siteRow,
-    sitesDbRow,
     nextRow,
     burstRow,
     landRow,
@@ -2219,10 +2204,9 @@ updateTimeUI();
 initLocation();
 refresh();
 setInterval(refresh, REFRESH_MS);
-refreshLaunchSites(true).then(() => refreshNextLaunch());
-refreshNextLaunch();
-setInterval(refreshLaunchSites, SITES_REFRESH_MS);
-setInterval(refreshNextLaunch, 30 * 60e3);
+loadSites();
+setInterval(loadSites, SITES_TTL);
+setInterval(refreshNextLaunch, 60e3);
 requestAnimationFrame(loop);
 
 }); // fine DOMContentLoaded
