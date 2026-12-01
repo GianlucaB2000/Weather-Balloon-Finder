@@ -3,7 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Puntamento pallone v19</title>
+<title>Puntamento pallone v20</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
 :root{color-scheme:dark;--bg:#0b1020;--fg:#e8edf7;--dim:#8a94a8;--ok:#3ddc84;--warn:#ffb020;--bad:#ff5a5a;--card:#121a30;--line:#22304f}
 *{box-sizing:border-box}
@@ -22,6 +24,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}
 td,th{padding:6px 4px;border-bottom:1px solid var(--line);text-align:left}
 pre{white-space:pre-wrap;word-break:break-all;font-size:11px;color:var(--dim);max-height:120px;overflow:auto}
 details summary{cursor:pointer;color:var(--dim);margin:8px 0}
+#map{height:320px;margin-top:8px;border-radius:10px;border:1px solid var(--line)}
 #ar{position:fixed;inset:0;display:none;background:#000;z-index:10}
 #ar video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 #trail{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
@@ -62,8 +65,8 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
 </head>
 <body>
 
-<h1>Puntamento pallone v19</h1>
-<div class="dim" id="status">v19 - Avvio in corso.</div>
+<h1>Puntamento pallone v20</h1>
+<div class="dim" id="status">v20 - Avvio in corso.</div>
 
 <div class="card">
   <div class="row"><button id="startBtn" class="big" style="display:none">Attiva sensori</button></div>
@@ -98,6 +101,8 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
   <div id="balloonInfo" class="dim">Nessun pallone selezionato.</div>
   <table style="margin-top:8px"><tbody id="infoTable"></tbody></table>
   <div class="dim" id="predStatus" style="margin-top:6px"></div>
+  <div id="map"></div>
+  <div class="dim" id="mapInfo"></div>
 </div>
 
 <div class="card">
@@ -225,6 +230,7 @@ const offsetCache = {};
 const landCache = {};
 let trail = null, lastTrailBuild = 0;
 let viewTs = null, playTimer = null;   // viewTs = null significa "adesso"
+let mapObj = null, mapLayer = null, mapFitFor = null;
 
 const $ = id => document.getElementById(id);
 const trailCanvas = $("trail");
@@ -252,14 +258,14 @@ showCal();
 
 // ===== Posizione GPS =====
 function initLocation() {
-  if (!navigator.geolocation) { $("status").textContent = "v19 - GPS non disponibile, uso Casarano."; return; }
+  if (!navigator.geolocation) { $("status").textContent = "v20 - GPS non disponibile, uso Casarano."; return; }
   navigator.geolocation.getCurrentPosition(pos => {
     OBS.lat = pos.coords.latitude;
     OBS.lon = pos.coords.longitude;
-    $("status").textContent = `v19 - Posizione GPS: ${OBS.lat.toFixed(4)}, ${OBS.lon.toFixed(4)}`;
+    $("status").textContent = `v20 - Posizione GPS: ${OBS.lat.toFixed(4)}, ${OBS.lon.toFixed(4)}`;
     refresh();
   }, () => {
-    $("status").textContent = "v19 - Posizione non concessa, uso Casarano.";
+    $("status").textContent = "v20 - Posizione non concessa, uso Casarano.";
   }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 600000 });
 }
 
@@ -379,7 +385,7 @@ async function startSensors() {
   }
   window.addEventListener("deviceorientationabsolute", e => { absoluteSeen = true; if (!quatActive) onOrientation(e); }, true);
   window.addEventListener("deviceorientation", e => { if (!absoluteSeen && !quatActive) onOrientation(e); }, true);
-  $("status").textContent = "v19 - Sensori attivi: sensore " + sensorName + ".";
+  $("status").textContent = "v20 - Sensori attivi: sensore " + sensorName + ".";
   return true;
 }
 document.addEventListener("pointerdown", async function firstTouch() {
@@ -434,13 +440,14 @@ async function refresh() {
     }
     if (chosen) await fetchSerialTrack(chosen).catch(() => {});
     renderList();
-    $("status").textContent = `v19 - Aggiornato alle ${new Date().toLocaleTimeString("it-IT")} - palloni: ${Object.keys(sondes).length}`;
+    $("status").textContent = `v20 - Aggiornato alle ${new Date().toLocaleTimeString("it-IT")} - palloni: ${Object.keys(sondes).length}`;
     if (chosen) {
       if ($("source").value === "live") refreshForecast(chosen);
       refreshLanding(chosen);
       buildTrail();
       updateInfo();
       updateTimeUI();
+      updateMap();
     }
   } catch (err) {
     $("status").textContent = "Errore dati: " + err.message;
@@ -541,7 +548,7 @@ async function refreshForecast(serial, force) {
   } catch (e) {
     fcCache[serial] = { t: Date.now(), pts: null, happened: false, err: e.message };
   }
-  if (chosen === serial) { buildTrail(); updateInfo(); updateTimeUI(); }
+  if (chosen === serial) { buildTrail(); updateInfo(); updateTimeUI(); updateMap(); }
 }
 
 // ===== Altezza del suolo e correzione per l'atterraggio =====
@@ -600,7 +607,7 @@ async function refreshLanding(serial) {
   } catch (e) {
     landCache[serial] = { t: Date.now(), res: null, err: e.message, N: offsetCache[serial] };
   }
-  if (chosen === serial) { buildTrail(); updateInfo(); }
+  if (chosen === serial) { buildTrail(); updateInfo(); updateMap(); }
 }
 
 function rowHtml(s, g, d) {
@@ -637,7 +644,91 @@ function chooseBalloon(serial) {
   updateInfo();
   updateTimeUI();
   refreshLanding(serial);
-  fetchSerialTrack(serial).then(() => { buildTrail(); updateInfo(); updateTimeUI(); refreshLanding(serial); }).catch(() => {});
+  updateMap();
+  fetchSerialTrack(serial).then(() => { buildTrail(); updateInfo(); updateTimeUI(); refreshLanding(serial); updateMap(); }).catch(() => {});
+}
+
+// ===== Mappa e area di ricerca =====
+function distM(la1, lo1, la2, lo2) {
+  const dy = (la2 - la1) * 111000;
+  const dx = (lo2 - lo1) * 111000 * Math.cos(rad((la1 + la2) / 2));
+  return Math.hypot(dx, dy);
+}
+// Area di ricerca calcolata dagli atterraggi
+function searchArea(pts) {
+  if (pts.length === 1) return { lat: pts[0].lat, lon: pts[0].lon, r: 500 };
+  const [a, b] = pts;
+  const d = distM(a.lat, a.lon, b.lat, b.lon);
+  return { lat: (a.lat + b.lat) / 2, lon: (a.lon + b.lon) / 2, r: d / 2 * 1.2 + 150 };
+}
+function ensureMap() {
+  if (mapObj || typeof L === "undefined") return;
+  mapObj = L.map("map").setView([OBS.lat, OBS.lon], 10);
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 18, attribution: "© OpenStreetMap"
+  }).addTo(mapObj);
+  mapLayer = L.layerGroup().addTo(mapObj);
+}
+function updateMap() {
+  if (!chosen || $("source").value !== "live") return;
+  ensureMap();
+  if (!mapObj) return;
+  mapLayer.clearLayers();
+  const tr = tracks[chosen] || [];
+  const cur = sondes[chosen];
+  const rec = fcCache[chosen];
+  const lc = landCache[chosen];
+  const fc = rec && rec.pts ? rec.pts : [];
+  const bounds = [];
+
+  if (tr.length > 1) {
+    const line = tr.map(q => [q.lat, q.lon]);
+    L.polyline(line, { color: "#ffffff", weight: 3 }).addTo(mapLayer);
+    line.forEach(p => bounds.push(p));
+  }
+  if (fc.length > 1) {
+    L.polyline(fc.map(q => [q.lat, q.lon]), { color: "#ff8c1a", weight: 3, dashArray: "6 6" }).addTo(mapLayer);
+  }
+  const launch = tr.find(q => q.alt < LOW_ALT);
+  if (launch) {
+    L.circleMarker([launch.lat, launch.lon], { radius: 7, color: "#7CFC00", fillColor: "#7CFC00", fillOpacity: 1 })
+      .bindTooltip("Decollo").addTo(mapLayer);
+    bounds.push([launch.lat, launch.lon]);
+  }
+  if (cur) {
+    L.circleMarker([cur.lat, cur.lon], { radius: 7, color: "#ff5a5a", fillColor: "#ff5a5a", fillOpacity: 1 })
+      .bindTooltip("Ultimo punto ricevuto").addTo(mapLayer);
+    bounds.push([cur.lat, cur.lon]);
+  }
+  const landings = [];
+  if (fc.length) {
+    const T = fc[fc.length - 1];
+    landings.push(T);
+    L.circleMarker([T.lat, T.lon], { radius: 8, color: "#ff8c1a", fillColor: "#ff8c1a", fillOpacity: 1 })
+      .bindTooltip("Atterraggio (Tawhiri)").addTo(mapLayer);
+  }
+  if (lc && lc.res) {
+    landings.push(lc.res);
+    L.circleMarker([lc.res.lat, lc.res.lon], { radius: 8, color: "#ffe14d", fillColor: "#ffe14d", fillOpacity: 1 })
+      .bindTooltip("Atterraggio (dall'ultimo dato)").addTo(mapLayer);
+  }
+  if (landings.length) {
+    const A = searchArea(landings);
+    const circle = L.circle([A.lat, A.lon], { radius: A.r, color: "#ffe14d", weight: 2, fillOpacity: 0.12 }).addTo(mapLayer);
+    $("mapInfo").textContent = "Area di ricerca: centro " + A.lat.toFixed(5) + ", " + A.lon.toFixed(5) +
+      ", raggio " + Math.round(A.r) + " m (calcolato dai due atterraggi).";
+    if (mapFitFor !== chosen) {
+      mapObj.fitBounds(circle.getBounds(), { padding: [20, 20] });
+      mapFitFor = chosen;
+    }
+  } else {
+    $("mapInfo").textContent = "Area di ricerca non ancora disponibile.";
+    if (bounds.length && mapFitFor !== chosen) {
+      mapObj.fitBounds(bounds, { padding: [20, 20] });
+      mapFitFor = chosen;
+    }
+  }
+  setTimeout(() => mapObj.invalidateSize(), 0);
 }
 
 // ===== Replay =====
@@ -706,6 +797,7 @@ $("source").onchange = () => {
   buildTrail();
   updateInfo();
   updateTimeUI();
+  updateMap();
 };
 
 // ===== Barra del tempo (dentro la vista AR) =====
@@ -730,8 +822,19 @@ function updateTimeUI() {
   const now = Date.now();
   const vt = viewTs ?? now;
   $("timeSlider").value = Math.round(clampN((vt - tMin) / (tMax - tMin), 0, 1) * 1000);
-  if (viewTs === null) $("timeLabel").textContent = "adesso " + clockAt(now);
-  else $("timeLabel").textContent = clockAt(vt) + (vt < now ? " passato" : " previsto (vento Tawhiri)");
+
+  // Posizione del pallone in quel momento, dal volo passato o dalla previsione
+  const tr = tracks[chosen] || [];
+  const rec = fcCache[chosen];
+  const fc = rec && rec.pts ? rec.pts : [];
+  const all = [...tr.map(q => ({ ts: q.ts, lat: q.lat, lon: q.lon, alt: q.alt })), ...fc].sort((a, b) => a.ts - b.ts);
+  const pt = positionAt(all, vt);
+  const info = pt
+    ? " · quota " + (pt.alt / 1000).toFixed(2) + " km · " + (aimTo(pt.lat, pt.lon, pt.alt).slant / 1000).toFixed(1) + " km da te"
+    : "";
+
+  if (viewTs === null) $("timeLabel").textContent = "adesso " + clockAt(now) + info;
+  else $("timeLabel").textContent = clockAt(vt) + (vt < now ? " passato" : " previsto (Tawhiri)") + info;
 }
 function setViewTs(v) {
   const now = Date.now();
@@ -752,7 +855,6 @@ $("playBtn").onclick = () => {
   if (playTimer) { stopPlay(); return; }
   const { tMin, tMax } = timeRange();
   const secPerSec = Number($("playSpeed").value);
-  // Parte sempre dall'inizio del volo, così c'è tutto il percorso da mostrare
   let vt = tMin;
   viewTs = vt;
   $("playBtn").textContent = "■ Ferma";
