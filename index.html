@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Puntamento pallone v31</title>
+<title>Puntamento pallone v33</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
@@ -31,7 +31,7 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
 #marker{position:absolute;width:26px;height:26px;margin:-13px 0 0 -13px;border:2px solid var(--ok);border-radius:50%;pointer-events:none;display:none}
 #arrowWrap{position:absolute;width:16px;height:40px;pointer-events:none;display:none}
 #arrowWrap svg{width:100%;height:100%;display:block}
-#centered{position:absolute;left:0;right:0;top:38%;text-align:center;margin-top:-20px;font-size:26px;font-weight:700;color:var(--ok);text-shadow:0 0 8px #000;display:none;pointer-events:none}
+#centered{position:absolute;left:0;right:0;top:14%;text-align:center;margin-top:0;font-size:14px;font-weight:700;color:var(--ok);text-shadow:0 0 8px #000;display:none;pointer-events:none}
 #crosshair{position:absolute;left:50%;top:50%;width:28px;height:28px;margin:-14px 0 0 -14px;border:1.5px solid rgba(255,255,255,.8);border-radius:50%;pointer-events:none}
 #crosshair .dot{position:absolute;left:50%;top:50%;width:3px;height:3px;margin:-1.5px 0 0 -1.5px;background:#fff;border-radius:50%}
 #crosshair .tick{position:absolute;background:rgba(255,255,255,.8)}
@@ -71,8 +71,8 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
 </head>
 <body>
 
-<h1>Puntamento pallone v31</h1>
-<div class="dim" id="status">v31 - Avvio in corso.</div>
+<h1>Puntamento pallone v33</h1>
+<div class="dim" id="status">v33 - Avvio in corso.</div>
 
 <div class="card">
   <div class="row"><button id="startBtn" class="big" style="display:none">Attiva sensori</button></div>
@@ -619,7 +619,7 @@ async function refresh() {
     if (chosen) await fetchSerialTrack(chosen).catch(() => {});
     renderList();
     refreshHistories();
-    $("status").textContent = `v31 - Aggiornato alle ${new Date().toLocaleTimeString("it-IT")} - palloni: ${Object.keys(sondes).length}`;
+    $("status").textContent = `v33 - Aggiornato alle ${new Date().toLocaleTimeString("it-IT")} - palloni: ${Object.keys(sondes).length}`;
     if (chosen) {
       if ($("source").value === "live") refreshForecast(chosen);
       refreshLanding(chosen);
