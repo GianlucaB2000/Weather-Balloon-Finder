@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Puntamento pallone v18</title>
+<title>Puntamento pallone v19</title>
 <style>
 :root{color-scheme:dark;--bg:#0b1020;--fg:#e8edf7;--dim:#8a94a8;--ok:#3ddc84;--warn:#ffb020;--bad:#ff5a5a;--card:#121a30;--line:#22304f}
 *{box-sizing:border-box}
@@ -62,8 +62,8 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
 </head>
 <body>
 
-<h1>Puntamento pallone v18</h1>
-<div class="dim" id="status">v18 - Avvio in corso.</div>
+<h1>Puntamento pallone v19</h1>
+<div class="dim" id="status">v19 - Avvio in corso.</div>
 
 <div class="card">
   <div class="row"><button id="startBtn" class="big" style="display:none">Attiva sensori</button></div>
@@ -132,6 +132,8 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
   <pre id="debug">--</pre>
   <div class="dim">Debug previsione vento (Tawhiri)</div>
   <pre id="debugPred">--</pre>
+  <div class="dim">Debug altezza del suolo (Open-Meteo)</div>
+  <pre id="debugGround">--</pre>
 </div>
 
 <div id="ar">
@@ -170,7 +172,7 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
       </select>
     </div>
   </div>
-  <div id="legend" style="display:none">Passato: verde a terra, viola in alto · Salita prevista: blu tratteggiato · Discesa prevista: arancio tratteggiato · Rosa: scoppio · Verde chiaro: decollo · Linea chiara tratteggiata: orizzonte</div>
+  <div id="legend" style="display:none">Passato: verde a terra, viola in alto · Salita prevista: blu tratteggiato · Discesa prevista: arancio tratteggiato · Rosa: scoppio · Verde chiaro: decollo · Giallo: atterraggio dall'ultimo dato · Linea chiara tratteggiata: orizzonte</div>
   <div id="arBottom">
     <button id="pointBtn">Suono: ON</button>
     <button id="legendBtn">Legenda</button>
@@ -187,23 +189,25 @@ document.addEventListener("DOMContentLoaded", () => {
 const OBS = { lat: 40.0146, lon: 18.1700, h: 50 };
 const SH = "https://api.v2.sondehub.org/sondes/telemetry";
 const TAWHIRI = "https://api.v2.sondehub.org/tawhiri";
+const ELEV = "https://api.open-meteo.com/v1/elevation";
 const REFRESH_MS = 20000;
-const FC_MS = 5 * 60 * 1000;        // la previsione del vento si aggiorna ogni 5 minuti
+const FC_MS = 5 * 60 * 1000;
 const PRED_MIN_PTS = 5;
 const R = 6371000;
-const BURST_ALT = 32000;            // quota di scoppio ipotizzata se il pallone non è ancora scoppiato
-const DESCENT_DEFAULT = 5;          // m/s, discesa tipica con paracadute
+const BURST_ALT = 32000;
+const DESCENT_DEFAULT = 5;
 const HFOV = 65;
 const DEADZONE = 0.3;
 const CENTER_DEG = 3;
 const FRESH_MS = 3 * 3600 * 1000;
-const COL_ASC = "#4da3ff", COL_DESC = "#ff8c1a", COL_BURST = "#ff4fd8", COL_LAUNCH = "#7CFC00", COL_VIEW = "#ffffff";
+const COL_ASC = "#4da3ff", COL_DESC = "#ff8c1a", COL_BURST = "#ff4fd8", COL_LAUNCH = "#7CFC00", COL_VIEW = "#ffffff", COL_LAND_CORR = "#ffe14d";
 const MAX_PAST_PTS = 4000, MAX_PRED_PTS = 2000;
 const BAL_D0 = 1.5, BAL_D_TOP = 6.5, BAL_Z_TOP = 32000, CHUTE_D = 0.55;
 const LOW_ALT = 500;
 const HISTORY = "12h";
-const ALT_MAX_COLOR = 35000;        // quota oltre cui il colore è al massimo (viola)
+const ALT_MAX_COLOR = 35000;
 const COLOR_BANDS = 12;
+const GROUND_TTL = 24 * 3600e3;
 
 // ===== Stato =====
 let fAzX = 0, fAzY = 0, fEl = null, fVel = 0;
@@ -216,6 +220,9 @@ let lastDisplay = 0, lastAltDisplay = 0, markerX = null, markerY = null;
 let sensorsOn = false, quatActive = false, absoluteSeen = false;
 let astroNow = { sun: null, moon: null }, lastAstro = 0;
 let fcCache = {};
+const groundCache = {};
+const offsetCache = {};
+const landCache = {};
 let trail = null, lastTrailBuild = 0;
 let viewTs = null, playTimer = null;   // viewTs = null significa "adesso"
 
@@ -245,14 +252,14 @@ showCal();
 
 // ===== Posizione GPS =====
 function initLocation() {
-  if (!navigator.geolocation) { $("status").textContent = "v18 - GPS non disponibile, uso Casarano."; return; }
+  if (!navigator.geolocation) { $("status").textContent = "v19 - GPS non disponibile, uso Casarano."; return; }
   navigator.geolocation.getCurrentPosition(pos => {
     OBS.lat = pos.coords.latitude;
     OBS.lon = pos.coords.longitude;
-    $("status").textContent = `v18 - Posizione GPS: ${OBS.lat.toFixed(4)}, ${OBS.lon.toFixed(4)}`;
+    $("status").textContent = `v19 - Posizione GPS: ${OBS.lat.toFixed(4)}, ${OBS.lon.toFixed(4)}`;
     refresh();
   }, () => {
-    $("status").textContent = "v18 - Posizione non concessa, uso Casarano.";
+    $("status").textContent = "v19 - Posizione non concessa, uso Casarano.";
   }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 600000 });
 }
 
@@ -372,7 +379,7 @@ async function startSensors() {
   }
   window.addEventListener("deviceorientationabsolute", e => { absoluteSeen = true; if (!quatActive) onOrientation(e); }, true);
   window.addEventListener("deviceorientation", e => { if (!absoluteSeen && !quatActive) onOrientation(e); }, true);
-  $("status").textContent = "v18 - Sensori attivi: sensore " + sensorName + ".";
+  $("status").textContent = "v19 - Sensori attivi: sensore " + sensorName + ".";
   return true;
 }
 document.addEventListener("pointerdown", async function firstTouch() {
@@ -427,9 +434,10 @@ async function refresh() {
     }
     if (chosen) await fetchSerialTrack(chosen).catch(() => {});
     renderList();
-    $("status").textContent = `v18 - Aggiornato alle ${new Date().toLocaleTimeString("it-IT")} - palloni: ${Object.keys(sondes).length}`;
+    $("status").textContent = `v19 - Aggiornato alle ${new Date().toLocaleTimeString("it-IT")} - palloni: ${Object.keys(sondes).length}`;
     if (chosen) {
       if ($("source").value === "live") refreshForecast(chosen);
+      refreshLanding(chosen);
       buildTrail();
       updateInfo();
       updateTimeUI();
@@ -489,7 +497,6 @@ function burstOf(pts) {
   for (const q of pts) if (q.stage === "ascent" && (!b || q.alt > b.alt)) b = q;
   return b;
 }
-// Previsione sempre richiesta a Tawhiri, anche con dati vecchi: parte dall'ultimo punto ricevuto
 async function refreshForecast(serial, force) {
   const cur = sondes[serial];
   if (!cur) return;
@@ -537,6 +544,65 @@ async function refreshForecast(serial, force) {
   if (chosen === serial) { buildTrail(); updateInfo(); updateTimeUI(); }
 }
 
+// ===== Altezza del suolo e correzione per l'atterraggio =====
+// Altezza del suolo da Open-Meteo (modello 90 m, gratuito)
+async function groundAt(lat, lon) {
+  const key = lat.toFixed(3) + "," + lon.toFixed(3);
+  const c = groundCache[key];
+  if (c && Date.now() - c.t < GROUND_TTL) return c.h;
+  const url = ELEV + "?latitude=" + lat.toFixed(5) + "&longitude=" + lon.toFixed(5);
+  const r = await fetch(url);
+  const text = await r.text();
+  $("debugGround").textContent = `HTTP ${r.status}\n${url}\n${text.slice(0, 200)}`;
+  if (!r.ok) throw new Error("altezza del suolo HTTP " + r.status);
+  const j = JSON.parse(text);
+  const h = j.elevation && j.elevation[0];
+  if (typeof h !== "number") throw new Error("altezza del suolo non letta");
+  groundCache[key] = { t: Date.now(), h };
+  return h;
+}
+// Differenza tra altezza GPS e altezza sul livello del mare (geoide), misurata sul decollo
+async function geoidOffset(serial) {
+  if (offsetCache[serial] !== undefined) return offsetCache[serial];
+  const tr = tracks[serial] || [];
+  const first = tr[0];
+  if (!first) throw new Error("nessun dato");
+  if (first.alt >= LOW_ALT) throw new Error("il decollo non è nella storia ricevuta");
+  const g = await groundAt(first.lat, first.lon);
+  const N = first.alt - g;
+  if (N < -120 || N > 90) throw new Error("calibrazione non plausibile (" + N.toFixed(0) + " m)");
+  offsetCache[serial] = N;
+  return N;
+}
+// Atterraggio dall'ultimo dato: altezza sopra il suolo / velocità di discesa, poi spostamento col vento misurato
+async function correctedLanding(p, N) {
+  const aNow = altNow(p);
+  const v = vzNow(p);
+  if (v > -0.5) return null;
+  const g0 = await groundAt(p.lat, p.lon);
+  const hAG = Math.max(0, aNow - N - g0);
+  const t = hAG / Math.abs(v);
+  const brg = rad(p.hd ?? 0);
+  const dx = p.vh * Math.sin(brg) * t;
+  const dy = p.vh * Math.cos(brg) * t;
+  const lat = p.lat + dy / 111000;
+  const lon = p.lon + dx / (111000 * Math.cos(rad(p.lat)));
+  return { lat, lon, ts: Date.now() + t * 1000, hAG, t, g0, N };
+}
+async function refreshLanding(serial) {
+  if ($("source").value !== "live") return;
+  const cur = sondes[serial];
+  if (!cur) return;
+  try {
+    const N = await geoidOffset(serial);
+    const res = await correctedLanding(cur, N);
+    landCache[serial] = { t: Date.now(), res, err: res ? null : "il pallone non sta scendendo", N };
+  } catch (e) {
+    landCache[serial] = { t: Date.now(), res: null, err: e.message, N: offsetCache[serial] };
+  }
+  if (chosen === serial) { buildTrail(); updateInfo(); }
+}
+
 function rowHtml(s, g, d) {
   return `<tr><td><a href="#" data-s="${s}" style="color:#8ab4ff">${s}</a></td>
      <td>${g.az.toFixed(0)}°</td><td>${g.el.toFixed(1)}°</td>
@@ -570,7 +636,8 @@ function chooseBalloon(serial) {
   buildTrail();
   updateInfo();
   updateTimeUI();
-  fetchSerialTrack(serial).then(() => { buildTrail(); updateInfo(); updateTimeUI(); }).catch(() => {});
+  refreshLanding(serial);
+  fetchSerialTrack(serial).then(() => { buildTrail(); updateInfo(); updateTimeUI(); refreshLanding(serial); }).catch(() => {});
 }
 
 // ===== Replay =====
@@ -635,7 +702,7 @@ $("source").onchange = () => {
   $("pauseBtn").style.display = "none";
   stopPlay();
   if ($("source").value === "replay" && chosen) startReplay(chosen);
-  if ($("source").value === "live" && chosen) refreshForecast(chosen);
+  if ($("source").value === "live" && chosen) { refreshForecast(chosen); refreshLanding(chosen); }
   buildTrail();
   updateInfo();
   updateTimeUI();
@@ -648,7 +715,8 @@ function timeRange() {
   const rec = chosen ? fcCache[chosen] : null;
   const fc = rec && rec.pts ? rec.pts : [];
   const tMin = tr.length ? tr[0].ts : now - 3 * 3600e3;
-  const tMax = Math.max(now + 60e3, fc.length ? fc[fc.length - 1].ts : now + 3600e3);
+  const fcEnd = fc.length ? fc[fc.length - 1].ts : 0;
+  const tMax = Math.max(now + 60e3, fcEnd);
   return { tMin, tMax };
 }
 function updateTimeUI() {
@@ -683,13 +751,24 @@ function stopPlay() {
 $("playBtn").onclick = () => {
   if (playTimer) { stopPlay(); return; }
   const { tMin, tMax } = timeRange();
-  let vt = viewTs ?? Date.now();
-  if (vt >= tMax) vt = tMin;
   const secPerSec = Number($("playSpeed").value);
+  // Parte sempre dall'inizio del volo, così c'è tutto il percorso da mostrare
+  let vt = tMin;
+  viewTs = vt;
   $("playBtn").textContent = "■ Ferma";
+  updateTimeUI();
+  buildTrail();
+  updateInfo();
   playTimer = setInterval(() => {
     vt += secPerSec * 100;
-    if (vt >= tMax) { vt = tMax; stopPlay(); }
+    if (vt >= tMax) {
+      viewTs = tMax;
+      updateTimeUI();
+      buildTrail();
+      updateInfo();
+      stopPlay();
+      return;
+    }
     viewTs = vt;
     updateTimeUI();
     buildTrail();
@@ -755,7 +834,6 @@ function thin(arr, max) {
   if (out[out.length - 1] !== arr[arr.length - 1]) out.push(arr[arr.length - 1]);
   return out;
 }
-// Posizione del pallone al tempo t, interpolando tra i punti (passato e previsto)
 function positionAt(all, t) {
   if (!all.length) return null;
   if (t <= all[0].ts) return all[0];
@@ -820,7 +898,6 @@ function buildTrail() {
     nPred: fc.length,
     vt,
     isNow: viewTs === null || !live,
-    fcFrom: rec && rec.from ? rec.from : null,
   };
 }
 
@@ -931,7 +1008,9 @@ function drawTrail(az, el) {
   strokePath(trail.ascent, COL_ASC, [10, 7], az, el);
   strokePath(trail.descent, COL_DESC, [10, 7], az, el);
   if (trail.launch) drawMark({ lat: trail.launch.lat, lon: trail.launch.lon, alt: 0 }, COL_LAUNCH, "DECOLLO", "", az, el, false);
-  if (trail.landing) drawMark(trail.landing, COL_DESC, "ATTERRAGGIO", "previsto", az, el, false);
+  if (trail.landing) drawMark(trail.landing, COL_DESC, "ATTERRAGGIO", "previsto (Tawhiri)", az, el, false);
+  const lc = landCache[chosen];
+  if (lc && lc.res && trail.isNow) drawMark(lc.res, COL_LAND_CORR, "ATTERRAGGIO (ultimo dato)", "", az, el, false);
   if (!trail.isNow && trail.here) drawMark(trail.here, COL_VIEW, "ORA VISTA", clockAt(trail.vt), az, el, false);
   if (trail.burst) {
     const b = trail.burst;
@@ -975,6 +1054,7 @@ function updateInfo() {
   const live = $("source").value === "live";
   const stale = ageMin > 10 && live;
   const rec = live ? fcCache[chosen] : null;
+  const lc = live ? landCache[chosen] : null;
 
   let burstRow;
   const b = trail && trail.burst;
@@ -988,8 +1068,22 @@ function updateInfo() {
     const dk = (aimTo(L.lat, L.lon, 0).slant / 1000).toFixed(1);
     landRow = ["Atterraggio previsto (Tawhiri)", clockAt(L.ts) + " - a " + dk + " km da te"];
   } else {
-    landRow = ["Atterraggio", rec && rec.err ? "non disponibile: " + rec.err : "in attesa previsione"];
+    landRow = ["Atterraggio previsto (Tawhiri)", rec && rec.err ? "non disponibile: " + rec.err : "in attesa previsione"];
   }
+
+  let corrRow;
+  if (lc && lc.res) {
+    const R2 = lc.res;
+    const dk2 = (aimTo(R2.lat, R2.lon, 0).slant / 1000).toFixed(1);
+    corrRow = ["Atterraggio dall'ultimo dato", clockAt(R2.ts) + " - a " + dk2 + " km da te, altezza sopra il suolo " + R2.hAG.toFixed(0) + " m"];
+  } else if (lc && lc.err) {
+    corrRow = ["Atterraggio dall'ultimo dato", "non calcolato: " + lc.err];
+  } else {
+    corrRow = ["Atterraggio dall'ultimo dato", live ? "in calcolo..." : "solo in live"];
+  }
+  const geoRow = lc && lc.N != null
+    ? ["Calibrazione suolo", "geoide " + lc.N.toFixed(1) + " m (dal decollo). Altezza suolo: Open-Meteo.com (CC BY 4.0)"]
+    : null;
 
   const descending = vNow < -0.3;
   const objD = descending ? CHUTE_D : balloonDiameter(aNow);
@@ -1010,7 +1104,7 @@ function updateInfo() {
   const note = stale ? " - ATTENZIONE: dato di " + Math.round(ageMin) + " min fa" : "";
   const trendTxt = vNow > 0.3 ? "↑ sale" : vNow < -0.3 ? "↓ scende" : "stabile";
   $("balloonInfo").textContent = `Pallone ${chosen}` + (stale ? " (dati non recenti)" : "");
-  $("infoTable").innerHTML = [
+  const rows = [
     ["Ora ultimo dato", clockAt(p.ts) + note],
     ["Quota all'ultimo dato", (p.alt / 1000).toFixed(2) + " km"],
     ["Quota adesso (stimata)", (aNow / 1000).toFixed(2) + " km"],
@@ -1019,11 +1113,16 @@ function updateInfo() {
     launchRow,
     burstRow,
     landRow,
+    corrRow,
+  ];
+  if (geoRow) rows.push(geoRow);
+  rows.push(
     ["Oggetto visto", objName + ", " + objD.toFixed(2) + " m di diametro (" + arcs.toFixed(1) + " arcsec)"],
     ["Punti dati ricevuti", (trail ? trail.nPast : 0) + " (passati)" + (trail && trail.nPred ? ", " + trail.nPred + " previsti" : "")],
     ["Fase del pallone (dal Sole)", balloonPhase(p) + "% illuminata"],
     ["Distanza", (g.slant / 1000).toFixed(1) + " km"],
-  ].map(([k, v]) => `<tr><td class="dim">${k}</td><td>${v}</td></tr>`).join("");
+  );
+  $("infoTable").innerHTML = rows.map(([k, v]) => `<tr><td class="dim">${k}</td><td>${v}</td></tr>`).join("");
 }
 
 // ===== Correzione con Sole o Luna =====
@@ -1090,7 +1189,6 @@ function updateAltHud(p) {
   $("arVz").textContent = arrow + (v >= 0 ? "+" : "") + v.toFixed(1) + " m/s";
   $("arVz").className = v > 0.3 ? "ok" : v < -0.3 ? "warn" : "";
 }
-let lastFcRefresh = 0;
 function loop() {
   requestAnimationFrame(loop);
   const now = Date.now();
