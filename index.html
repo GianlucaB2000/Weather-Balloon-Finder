@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Puntamento pallone v46</title>
+<title>Puntamento pallone v47</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
@@ -71,8 +71,8 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
 </head>
 <body>
 
-<h1>Puntamento pallone v46</h1>
-<div class="dim" id="status">Avvio in corso.</div>
+<h1>Puntamento pallone v47</h1>
+<div class="dim" id="status">v47 - Avvio in corso.</div>
 
 <div class="card">
   <div class="row"><button id="startBtn" class="big" style="display:none">Attiva sensori</button></div>
@@ -101,6 +101,7 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
   <label class="dim" style="display:block;margin-top:6px"><input type="checkbox" id="showNext"> Mostra previsione del prossimo lancio (mappa e AR)</label>
   <label class="dim" style="display:block;margin-top:6px"><input type="checkbox" id="autoAR"> Apri AR quando scelgo un pallone</label>
   <div id="map"></div>
+  <button id="mapCenter" style="margin-top:6px">Centra sulla zona</button>
   <div class="row">
     <button id="searchStartBtn" disabled>Avvia ricerca a piedi</button>
     <button id="searchStopBtn" disabled>Ferma</button>
@@ -400,6 +401,7 @@ const landCache = {};
 let trail = null, lastTrailBuild = 0;
 let viewTs = null, playTimer = null;   // viewTs = null significa "adesso"
 let mapObj = null, mapLayer = null, mapFitFor = null;
+let fitNow = false;
 let searchActive = false, searchWatchId = null, walkPoints = [], walkDistance = 0;
 let landingModelBusy = new Set();
 const WALK_MAX_POINTS = 12000;
@@ -1212,7 +1214,7 @@ function chooseBalloon(serial) {
   if(searchActive) stopWalkSearch();
   chosen = serial;
   if ($("autoAR").checked) setTimeout(openAR, 0);
-  mapFitFor=null;
+  mapFitFor=null; fitNow=true;
   walkPoints=loadWalkTrack(serial); recalcWalkDistance(); renderWalkInfo();
   viewTs = null;
   if ($("source").value === "replay") startReplay(serial);
@@ -1246,9 +1248,19 @@ function searchArea(pts) {
   const d = distM(a.lat, a.lon, b.lat, b.lon);
   return { lat: (a.lat + b.lat) / 2, lon: (a.lon + b.lon) / 2, r: d / 2 * 1.2 + 150 };
 }
+function linkMenu(lat, lon, titolo) {
+  const la = lat.toFixed(6), lo = lon.toFixed(6);
+  const maps = "https://www.google.com/maps?q=" + la + "," + lo;
+  const earth = "https://earth.google.com/web/@" + la + "," + lo + ",0a,1500d,35y,0h,0t,0r";
+  return '<b>' + titolo + '</b><br>' + la + ', ' + lo + '<br>' +
+    '<a href="' + maps + '" target="_blank" rel="noopener">Apri in Google Maps</a><br>' +
+    '<a href="' + earth + '" target="_blank" rel="noopener">Apri in Google Earth</a>';
+}
 function ensureMap() {
   if (mapObj || typeof L === "undefined") return;
   mapObj = L.map("map").setView([OBS.lat, OBS.lon], 10);
+  const cb = document.getElementById("mapCenter");
+  if (cb) cb.onclick = () => { fitNow = true; updateMap(); };
   L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 18, attribution: "© OpenStreetMap"
   }).addTo(mapObj);
@@ -1305,12 +1317,12 @@ function updateMap() {
     const T = fc[fc.length - 1];
     landings.push(T);
     L.circleMarker([T.lat, T.lon], { radius: 8, color: "#ff8c1a", fillColor: "#ff8c1a", fillOpacity: 1 })
-      .bindTooltip("Atterraggio (Tawhiri)").addTo(mapLayer);
+      .bindPopup(linkMenu(T.lat, T.lon, "Atterraggio (Tawhiri)")).addTo(mapLayer);
   }
   if (lc && lc.res) {
     landings.push(lc.res);
     L.circleMarker([lc.res.lat, lc.res.lon], { radius: 8, color: "#ffe14d", fillColor: "#ffe14d", fillOpacity: 1 })
-      .bindTooltip("Atterraggio previsto · profilo salita + discesa").addTo(mapLayer);
+      .bindPopup(linkMenu(lc.res.lat, lc.res.lon, "Atterraggio previsto · profilo salita + discesa")).addTo(mapLayer);
   }
   let fitLayer=null;
   if(lc&&lc.res){
@@ -1328,7 +1340,7 @@ function updateMap() {
     $("mapInfo").textContent="Previsione provvisoria: raggio "+Math.round(A.r)+" m. Ellisse Monte Carlo non disponibile: "+(lc&&lc.err?lc.err:"in attesa del profilo storico");
   } else {
     $("mapInfo").textContent = "Area di ricerca non ancora disponibile.";
-    if (bounds.length && mapFitFor !== chosen) {
+    if (bounds.length && fitNow) {
       mapObj.fitBounds(bounds, { padding: [20, 20] });
       mapFitFor = chosen;
     }
@@ -1338,9 +1350,9 @@ function updateMap() {
     const walk=L.polyline(walkLine,{color:"#35e0c1",weight:5,opacity:.9}).bindTooltip("Percorso già effettuato a piedi").addTo(mapLayer);
     L.circleMarker(walkLine[0],{radius:6,color:"#35e0c1",fillColor:"#35e0c1",fillOpacity:1}).bindTooltip("Inizio ricerca").addTo(mapLayer);
     L.circleMarker(walkLine[walkLine.length-1],{radius:6,color:"#ffffff",fillColor:"#35e0c1",fillOpacity:1}).bindTooltip("Ultima posizione registrata").addTo(mapLayer);
-    if(fitLayer&&mapFitFor!==chosen)fitLayer.getBounds().extend(walk.getBounds());
+    if(fitLayer&&fitNow)fitLayer.getBounds().extend(walk.getBounds());
   }
-  if(fitLayer&&mapFitFor!==chosen){mapObj.fitBounds(fitLayer.getBounds(),{padding:[20,20]});mapFitFor=chosen;}
+  if(fitLayer&&fitNow){mapObj.fitBounds(fitLayer.getBounds(),{padding:[20,20]});fitNow=false;}
   setTimeout(() => mapObj.invalidateSize(), 0);
 }
 
