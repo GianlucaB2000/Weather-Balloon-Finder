@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Puntamento pallone v40</title>
+<title>Puntamento pallone v41</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
@@ -71,7 +71,7 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
 </head>
 <body>
 
-<h1>Puntamento pallone v40</h1>
+<h1>Puntamento pallone v41</h1>
 <div class="dim" id="status">Avvio in corso.</div>
 
 <div class="card">
@@ -1580,11 +1580,9 @@ function buildTrail() {
   const burst = fc.length && rec && !rec.happened ? burstOf(fc) : null;
   let ascent = [], descent = [];
   if (fc.length && at) {
-    const fut = fc.filter(q => q.ts > vt);
-    const ascFut = fut.filter(q => q.stage === "ascent");
-    const descFut = fut.filter(q => q.stage === "descent");
-    if (burst && vt < burst.ts) { ascent = [at, ...ascFut]; descent = descFut; }
-    else { descent = [at, ...descFut]; }
+    // v41: la traiettoria Tawhiri completa resta visibile; il tempo mostra solo la posizione
+    ascent = fc.filter(q => q.stage === "ascent");
+    descent = fc.filter(q => q.stage === "descent");
   }
   let burstReal = null;
   if (!burst && maxQ && maxQ.ts <= vt && maxQ.alt - cur.alt > 300) {
