@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Puntamento pallone v39</title>
+<title>Puntamento pallone v40</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
@@ -71,15 +71,12 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
 </head>
 <body>
 
-<h1>Puntamento pallone v39</h1>
+<h1>Puntamento pallone v40</h1>
 <div class="dim" id="status">Avvio in corso.</div>
 
 <div class="card">
   <div class="row"><button id="startBtn" class="big" style="display:none">Attiva sensori</button></div>
-  <div class="row">
-    <button id="testSound">Test suono</button>
-    <span class="dim">Se non senti nulla, alza il volume multimediale.</span>
-  </div>
+
   <div class="row">
     <details class="dim" style="margin-top:6px"><summary>Sorgente dati</summary>
     <label class="dim">Sorgente:
@@ -137,7 +134,7 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
   </details>
 </div>
 
-<div class="card">
+<div class="card" style="display:none">
   <div class="row"><b>Correzione con Sole o Luna</b></div>
   <div class="dim">Apri la vista AR. Il disco giallo (Sole) o bianco (Luna) compare nella posizione prevista, solo se è sopra l'orizzonte. Centralo nel mirino e premi il pulsante "Calibra su Sole" o "Calibra su Luna" che appare in basso a sinistra. Il Sole: mai guardarlo direttamente né attraverso la camera senza filtro solare certificato.</div>
   <div class="row"><button id="calReset">Azzera correzione</button></div>
@@ -289,6 +286,7 @@ const FALLBACK_SITES = [
 ];
 let SITES = FALLBACK_SITES;
 let sitesSource = "di riserva";
+let sitesError = "";
 // position del database è [longitudine, latitudine]
 function normSite(s) {
   const p = Array.isArray(s.position) ? s.position : null;
@@ -308,9 +306,10 @@ async function loadSites() {
     const arr = await r.json();
     const list = (Array.isArray(arr) ? arr : []).map(normSite).filter(Boolean);
     if (!list.length) throw new Error("database vuoto");
-    SITES = list; sitesSource = "SondeHub";
+    SITES = list; sitesSource = "SondeHub"; sitesError = "";
     try { localStorage.setItem(SITES_KEY, JSON.stringify({ ts: Date.now(), list })); } catch (e) {}
   } catch (e) {
+    sitesError = e.message || String(e);
     if (!cacheOk) { SITES = FALLBACK_SITES; sitesSource = "di riserva"; }
   }
   nextLaunchCache = null;
@@ -1861,7 +1860,7 @@ function updateInfo() {
   const launch = trail && trail.launch;
   const site = nearestSite();
   const nl = nextLaunchCache;
-  const siteRow = site ? ["Sito di lancio più vicino", site.name + " · " + site.d.toFixed(0) + " km da te (database: " + sitesSource + ")"] : null;
+  const siteRow = site ? ["Sito di lancio più vicino", site.name + " · " + site.d.toFixed(0) + " km da te (database: " + sitesSource + (sitesError ? ", errore: " + sitesError : "") + ")"] : null;
   const nextRow = nl && nl.landing
     ? ["Prossimo lancio (previsto)", nl.site + " · " + utcLabel(nl.t) + (nl.fallback ? " (orario indicativo)" : "") + " · atterraggio previsto " + utcLabel(nl.landing.ts) + " a " + (aimTo(nl.landing.lat, nl.landing.lon, 0).slant / 1000).toFixed(0) + " km da te"]
     : nl && nl.err && nl.err !== "in corso" ? ["Prossimo lancio (previsto)", "non disponibile: " + nl.err] : null;
@@ -1953,11 +1952,7 @@ function soundFor(err) {
   };
   cycle();
 }
-$("testSound").onclick = () => {
-  ensureAudio();
-  setTimeout(() => { bip(880, 0.15, 0.4); setTimeout(() => bip(1320, 0.15, 0.4), 200); }, 100);
-  $("status").textContent = audioReady() ? "Suono attivo" : "Suono bloccato dal browser: tocca di nuovo Test suono";
-};
+
 
 // ===== Puntamento =====
 function placeAstro(el, dAz, dEl) {
