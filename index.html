@@ -218,7 +218,7 @@ const SH = "https://api.v2.sondehub.org/sondes/telemetry";
 const TAWHIRI = "https://api.v2.sondehub.org/tawhiri";
 const ELEV = "https://api.open-meteo.com/v1/elevation";
 const REFRESH_MS = 20000;
-const FC_MS = 5 * 60 * 1000;
+const FC_MS = 60 * 1000; // v45: previsione aggiornata ogni minuto in volo
 const PRED_MIN_PTS = 5;
 const R = 6371000;
 const M_LAT = 111000;
@@ -823,7 +823,8 @@ async function refreshForecast(serial, force) {
     const tr = tracks[serial] || [];
     let maxSeen = cur;
     for (const q of tr) if (q.alt > maxSeen.alt) maxSeen = q;
-    const happened = maxSeen.alt - cur.alt > 300;
+    // v45: scoppiato solo se è stato sopra i 20 km e ora scende in modo sostenuto
+    const happened = maxSeen.alt > 20000 && maxSeen.alt - cur.alt > 300 && vzNow(cur) < -0.3;
     const v = vzNow(cur);
     let ascentRate, burstAlt, descentRate;
     if (!happened) {
@@ -1175,7 +1176,8 @@ async function refreshLanding(serial) {
     landCache[serial]={t:Date.now(),res,err:null,N};
   } catch(e) { landCache[serial]={t:Date.now(),res:null,err:e.message,N:offsetCache[serial]}; }
   finally { landingModelBusy.delete(serial); }
-  if(chosen===serial){mapFitFor=null;buildTrail();updateInfo();updateMap();}
+  // v44: non si rifà più il fit della mappa qui: ogni calcolo finito ricentrava la vista
+  if(chosen===serial){buildTrail();updateInfo();updateMap();}
 }
 
 // ===== Elenco palloni =====
@@ -1903,17 +1905,32 @@ function updateInfo() {
 
 // ===== Correzione con Sole o Luna =====
 function saveCal(){localStorage.setItem("cal_v6",JSON.stringify({sinSum,cosSum,n:calCount,calElSum,calElCount}));}
+let calBusy=false;
 function calibrateOn(name){
-  const target=name==="Sole"?astroNow.sun:astroNow.moon,rawAz=rawAzFiltered(),rawEl=fEl;
-  if(rawAz==null||rawEl==null||!target){$("calInfo").textContent="Sensori non attivi o riferimento astronomico non disponibile.";return;}
-  // L'utente deve centrare visivamente il riferimento nel mirino prima di premere.
-  // Non imponiamo una soglia sull'errore dei sensori: impedirebbe proprio di correggere
-  // una bussola molto disallineata.
-  const errAz=angDiff(target.az,rawAz),errEl=target.el-rawEl;
-  if(Math.abs(errAz)>45||Math.abs(errEl)>45){$("calInfo").textContent="Errore oltre 45°: verifica di aver centrato il riferimento nel mirino e riprova.";return;}
-  sinSum+=Math.sin(rad(errAz));cosSum+=Math.cos(rad(errAz));calCount++;
-  calElSum+=clampN(errEl,-3,3);calElCount++;saveCal();showCal();
-  $("calInfo").textContent+=" · ultima correzione "+name+": az "+errAz.toFixed(2)+"°, elevazione "+errEl.toFixed(2)+"°";
+  if(calBusy) return;
+  const target=name==="Sole"?astroNow.sun:astroNow.moon;
+  if(rawAzFiltered()==null||fEl==null||!target){$("calInfo").textContent="Sensori non attivi o riferimento astronomico non disponibile.";return;}
+  // v43: media di 2,5 s di letture; azimut mediato come vettore (niente salto 359°/0°)
+  calBusy=true;
+  $("calInfo").textContent="Acquisizione in corso (2,5 s): tieni il telefono fermo sul riferimento...";
+  const sx=[],sy=[],se=[],t0=Date.now();
+  const timer=setInterval(()=>{
+    const a=rawAzFiltered();
+    if(a!=null&&fEl!=null){sx.push(Math.sin(rad(a)));sy.push(Math.cos(rad(a)));se.push(fEl);}
+    if(Date.now()-t0>=2500){clearInterval(timer);finishCal();}
+  },100);
+  const avg=v=>v.reduce((s,x)=>s+x,0)/v.length;
+  function finishCal(){
+    calBusy=false;
+    if(se.length<5){$("calInfo").textContent="Troppe poche letture: sensori non pronti, riprova.";return;}
+    const az=(deg(Math.atan2(avg(sx),avg(sy)))+360)%360;
+    const rawEl=avg(se);
+    const errAz=angDiff(target.az,az),errEl=target.el-rawEl;
+    if(Math.abs(errAz)>45||Math.abs(errEl)>45){$("calInfo").textContent="Errore oltre 45°: verifica di aver centrato il riferimento nel mirino e riprova.";return;}
+    sinSum+=Math.sin(rad(errAz));cosSum+=Math.cos(rad(errAz));calCount++;
+    calElSum+=clampN(errEl,-3,3);calElCount++;saveCal();showCal();
+    $("calInfo").textContent+=" · ultima correzione "+name+": az "+errAz.toFixed(2)+"°, elevazione "+errEl.toFixed(2)+"° (su "+se.length+" letture)";
+  }
 }
 $("calSunBtn").onclick=()=>calibrateOn("Sole");
 $("calMoonBtn").onclick=()=>calibrateOn("Luna");
