@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Puntamento pallone v47</title>
+<title>Puntamento pallone v48</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
@@ -71,8 +71,8 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
 </head>
 <body>
 
-<h1>Puntamento pallone v47</h1>
-<div class="dim" id="status">v47 - Avvio in corso.</div>
+<h1>Puntamento pallone v48</h1>
+<div class="dim" id="status">v48 - Avvio in corso.</div>
 
 <div class="card">
   <div class="row"><button id="startBtn" class="big" style="display:none">Attiva sensori</button></div>
@@ -135,7 +135,7 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
   </details>
 </div>
 
-<div class="card" style="display:none">
+<div class="card">
   <div class="row"><b>Correzione con Sole o Luna</b></div>
   <div class="dim">Apri la vista AR. Il disco giallo (Sole) o bianco (Luna) compare nella posizione prevista, solo se è sopra l'orizzonte. Centralo nel mirino e premi il pulsante "Calibra su Sole" o "Calibra su Luna" che appare in basso a sinistra. Il Sole: mai guardarlo direttamente né attraverso la camera senza filtro solare certificato.</div>
   <div class="row"><button id="calReset">Azzera correzione</button></div>
@@ -215,6 +215,9 @@ document.addEventListener("DOMContentLoaded", () => {
 // ===== Impostazioni =====
 // Posizione iniziale: Casarano. Viene sostituita dalla posizione GPS del telefono, se disponibile.
 const OBS = { lat: 40.0146, lon: 18.1700, h: 50 };
+// v48: declinazione magnetica (Est positiva). Valore approssimativo per la Puglia: verificarlo
+// sul calcolatore NOAA (ngdc.noaa.gov/geomag). Se il telefono già dà il nord vero, portarlo a 0.
+const DECL_DEG = 2.5;
 const SH = "https://api.v2.sondehub.org/sondes/telemetry";
 const TAWHIRI = "https://api.v2.sondehub.org/tawhiri";
 const ELEV = "https://api.open-meteo.com/v1/elevation";
@@ -493,6 +496,8 @@ function initLocation() {
   gpsWatchId = navigator.geolocation.watchPosition(pos => {
     const oldLat=OBS.lat, oldLon=OBS.lon;
     OBS.lat=pos.coords.latitude; OBS.lon=pos.coords.longitude;
+    // v48: quota GPS dell'osservatore (HAE, stesso riferimento dei palloni). Se manca resta 50 m.
+    if(Number.isFinite(pos.coords.altitude)) OBS.h=pos.coords.altitude;
     gpsAccuracy=Number.isFinite(pos.coords.accuracy)?pos.coords.accuracy:null;
     gpsAltitudeAccuracy=Number.isFinite(pos.coords.altitudeAccuracy)?pos.coords.altitudeAccuracy:null;
     gpsUpdatedAt=pos.timestamp||Date.now();
@@ -541,7 +546,7 @@ function feedQuat(q) {
   feedDir(az, el);
 }
 function rawAzFiltered() { return fEl == null ? null : (deg(Math.atan2(fAzX, fAzY)) + 360) % 360; }
-function camAz() { const r = rawAzFiltered(); return r == null ? null : (r + currentOffset() + 360) % 360; }
+function camAz() { const r = rawAzFiltered(); return r == null ? null : (r + DECL_DEG + currentOffset() + 360) % 360; }
 function camEl() { return fEl==null?null:fEl+currentElevationOffset(); }
 
 // ===== Geometria =====
@@ -558,6 +563,11 @@ function observerFrame(){
   observerFrameCache={key,o:geodeticToEcef(OBS.lat,OBS.lon,OBS.h),sp:Math.sin(φ),cp:Math.cos(φ),sl:Math.sin(λ),cl:Math.cos(λ)};
   return observerFrameCache;
 }
+function refractionDeg(h) {
+  if (h < -1) return 0;
+  const arcmin = 1 / Math.tan(rad(h + 7.31 / (h + 4.4)));
+  return arcmin / 60;
+}
 function aimTo(lat,lon,alt) {
   // Geometria WGS84 ECEF -> sistema locale Est-Nord-Su.
   const frame=observerFrame(),o=frame.o,t=geodeticToEcef(lat,lon,alt);
@@ -566,7 +576,9 @@ function aimTo(lat,lon,alt) {
   const north=-sp*cl*dx-sp*sl*dy+cp*dz;
   const up=cp*cl*dx+cp*sl*dy+sp*dz;
   const slant=Math.hypot(east,north,up), az=(deg(Math.atan2(east,north))+360)%360;
-  const el=deg(Math.atan2(up,Math.hypot(east,north)));
+  const elGeom=deg(Math.atan2(up,Math.hypot(east,north)));
+  // v48: rifrazione di Bennett (condizioni standard). Si somma all'elevazione geometrica.
+  const el=elGeom+refractionDeg(elGeom);
   return {az,el,slant};
 }
 function projectionScale() {
@@ -1937,7 +1949,7 @@ function calibrateOn(name){
   function finishCal(){
     calBusy=false;
     if(se.length<5){$("calInfo").textContent="Troppe poche letture: sensori non pronti, riprova.";return;}
-    const az=(deg(Math.atan2(avg(sx),avg(sy)))+360)%360;
+    const az=(deg(Math.atan2(avg(sx),avg(sy)))+360+DECL_DEG)%360;
     const rawEl=avg(se);
     const errAz=angDiff(target.az,az),errEl=target.el-rawEl;
     if(Math.abs(errAz)>45||Math.abs(errEl)>45){$("calInfo").textContent="Errore oltre 45°: verifica di aver centrato il riferimento nel mirino e riprova.";return;}
