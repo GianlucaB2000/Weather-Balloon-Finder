@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Puntamento pallone v41</title>
+<title>Puntamento pallone v46</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
@@ -71,7 +71,7 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
 </head>
 <body>
 
-<h1>Puntamento pallone v41</h1>
+<h1>Puntamento pallone v46</h1>
 <div class="dim" id="status">Avvio in corso.</div>
 
 <div class="card">
@@ -1788,8 +1788,10 @@ $("launchBtn").onclick = () => {
     if (!shown) {
       const g = aimTo(b.lat, b.lon, b.alt);
       const dAz = angDiff(g.az, az);
-      $("offHint").textContent = "Scoppio " + (b.predicted ? "previsto" : "avvenuto") + ": " +
-        (dAz >= 0 ? "a destra " : "a sinistra ") + Math.abs(dAz).toFixed(0) + "°";
+      const mins = Math.max(0, Math.round((b.ts - Date.now()) / 60000));
+      $("offHint").textContent = b.predicted
+        ? "Scoppio previsto alle " + clockAt(b.ts) + ", tra " + mins + " min, a " + (b.alt / 1000).toFixed(0) + " km"
+        : "Scoppio avvenuto alle " + clockAt(b.ts) + ", a " + (b.alt / 1000).toFixed(0) + " km";
     }
   }
 }
