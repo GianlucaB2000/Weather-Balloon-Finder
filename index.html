@@ -1570,7 +1570,10 @@ function buildTrail() {
   const at = positionAt(all, vt);
 
   const past = tr.filter(q => q.ts <= vt).map(q => ({ lat: q.lat, lon: q.lon, alt: q.alt }));
-  if (at) past.push(at);
+  // v42: il punto interpolato entra nella linea del passato solo se siamo vicini ai dati reali;
+  // nel futuro la linea resta la traiettoria Tawhiri curva, senza il segmento dritto di collegamento.
+  const lastTr = tr.length ? tr[tr.length - 1].ts : 0;
+  if (at && vt <= lastTr + 60000) past.push(at);
 
   let maxQ = null;
   for (const q of tr) if (!maxQ || q.alt > maxQ.alt) maxQ = q;
