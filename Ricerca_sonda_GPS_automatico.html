@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Ricerca sonda v5</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
+<style>
+:root{color-scheme:dark;--bg:#0b1020;--card:#131a2e;--txt:#e8ecf5;--mut:#8a94ad;--acc:#f5a623}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,sans-serif;background:var(--bg);color:var(--txt);padding:10px}
+.card{background:var(--card);border-radius:12px;padding:10px;margin-bottom:10px}
+label{display:block;font-size:13px;color:var(--mut);margin:6px 0 3px}
+.row{display:flex;gap:6px;flex-wrap:wrap}
+input{width:100%;min-width:0;padding:7px;border-radius:8px;border:1px solid #2a3553;background:#0e1528;color:var(--txt);font-size:16px}
+button{padding:9px 12px;border-radius:10px;border:0;background:#24345e;color:var(--txt);font-size:15px;margin:4px 4px 0 0}
+button.primary{background:var(--acc);color:#111;font-weight:bold}
+#msg{font-size:19px;font-weight:bold;line-height:1.35}
+#sub{font-size:14px;color:var(--mut);margin-top:4px}
+#warn{color:#ff6b6b;font-weight:bold;min-height:1em;margin-top:4px}
+#near{color:var(--acc);font-size:20px;font-weight:bold;min-height:1.2em}
+#map{height:55vh;min-height:300px;border-radius:10px}
+#arrow{display:block;margin:4px auto;transition:transform .25s}
+</style>
+</head>
+<body>
+
+<div class="card">
+  <label>Centro ellisse (lat, lon)</label>
+  <div class="row"><input id="lat" inputmode="decimal"><input id="lon" inputmode="decimal"></div>
+  <button id="setCenter">Centro = mia posizione</button>
+  <label>Semiasse lungo a / corto b (m) / angolo asse lungo (° da nord)</label>
+  <div class="row"><input id="a" value="50"><input id="b" value="10"><input id="ang" value="90"></div>
+  <label>Visibilità (m) / distanza strisce (m) / cella (m) / GPS max errore (m)</label>
+  <div class="row"><input id="vis" value="10"><input id="gap" value="12"><input id="cs" value="5"><input id="maxAcc" value="5"></div>
+  <button class="primary" id="build">Genera ricerca</button>
+  <button id="start">Riavvia GPS</button>
+  <button id="stop">Ferma GPS</button>
+  <button id="voice">Voce: ON</button>
+  <button id="reset">Azzera copertura</button>
+</div>
+
+<div class="card">
+  <div id="msg">GPS automatico in avvio · genera la ricerca.</div>
+  <svg id="arrow" width="70" height="70" viewBox="0 0 100 100"><polygon points="50,4 84,92 50,72 16,92" fill="#ffb020" stroke="#000" stroke-width="3"/></svg>
+  <div id="sub"></div>
+  <div id="warn"></div>
+  <div id="near"></div>
+</div>
+
+<div class="card">
+  <div class="row">
+    <button id="newProbe">Nuova sonda segreta</button>
+    <button id="sound">Suono: ON</button>
+    <button id="reveal">Mostra sonda</button>
+    <button id="found">Trovato</button>
+  </div>
+  <div id="probeInfo" style="font-size:13px;color:var(--mut);margin-top:6px"></div>
+  <div style="font-size:12px;color:var(--mut);margin-top:6px">La copertura è una stima geometrica prudenziale: non misura l’attenzione dell’operatore né garantisce il ritrovamento.</div>
+</div>
+
+<div class="card" style="padding:6px"><div id="map"></div></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const CARD = ['nord','nord-est','est','sud-est','sud','sud-ovest','ovest','nord-ovest'];
+const P = { lat: NaN, lon: NaN, a: 50, b: 10, ang: 90, vis: 10, gap: 12, cs: 5, maxAcc: 5 };
+
+let lastFix = null, pos = null, prevPos = null, prevGood = null, moveHeading = null, devHeading = null;
+let trail = [], covered = new Set(), target = new Set(), strips = [], cellRects = {};
+let activeStrip = null, stripCursor = 0;
+let probe = null, probeMarker = null, revealed = false;
+let voiceOn = true, soundOn = true, actx = null, watchId = null;
+let lastKey = '', lastTime = 0;
+
+// --- mappa -------------------------------------------------------------
+const map = L.map('map');
+const sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri', maxZoom: 20 }).addTo(map);
+const street = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: 'OSM', maxZoom: 19 });
+L.control.layers({ 'Satellite': sat, 'Mappa': street }).addTo(map);
+map.setView([40.0148, 18.1703], 17);
+const cellLayer = L.layerGroup().addTo(map);
+const stripLayer = L.layerGroup().addTo(map);
+let ellipseLayer = null;
+const trailLine = L.polyline([], { color: '#f5a623', weight: 3 }).addTo(map);
+const targetLine = L.polyline([], { color: '#ffffff', weight: 3, dashArray: '6 6' }).addTo(map);
+const meMarker = L.circleMarker([0, 0], { radius: 7, color: '#4da3ff', fillColor: '#4da3ff', fillOpacity: 1 });
+
+// --- geometria ---------------------------------------------------------
+const kLon = () => 111320 * Math.cos(P.lat * Math.PI / 180);
+const kLat = 110540;
+function toLocal(lat, lon) { return { x: (lon - P.lon) * kLon(), y: (lat - P.lat) * kLat }; }
+function toLL(x, y) { return [P.lat + y / kLat, P.lon + x / kLon()]; }
+function toEF(x, y) {
+  const th = P.ang * Math.PI / 180;
+  return { t: x * Math.sin(th) + y * Math.cos(th), s: x * Math.cos(th) - y * Math.sin(th) };
+}
+function fromEF(t, s) {
+  const th = P.ang * Math.PI / 180;
+  return { x: t * Math.sin(th) + s * Math.cos(th), y: t * Math.cos(th) - s * Math.sin(th) };
+}
+function inside(x, y) { const { t, s } = toEF(x, y); return (t / P.a) ** 2 + (s / P.b) ** 2 <= 1; }
+function keyOf(x, y) { return Math.floor(x / P.cs) + ',' + Math.floor(y / P.cs); }
+function bearing(from, to) { return (Math.atan2(to.x - from.x, to.y - from.y) * 180 / Math.PI + 360) % 360; }
+function cardinal(deg) { return CARD[Math.round(deg / 45) % 8]; }
+function heading() { return devHeading != null ? devHeading : moveHeading; }
+
+// --- costruzione -------------------------------------------------------
+function build() {
+  P.lat = parseFloat($('lat').value); P.lon = parseFloat($('lon').value);
+  P.a = parseFloat($('a').value); P.b = parseFloat($('b').value); P.ang = parseFloat($('ang').value);
+  P.vis = parseFloat($('vis').value); P.gap = parseFloat($('gap').value);
+  P.cs = parseFloat($('cs').value); P.maxAcc = parseFloat($('maxAcc').value);
+
+  if (![P.lat,P.lon,P.a,P.b,P.ang,P.vis,P.gap,P.cs,P.maxAcc].every(Number.isFinite) ||
+      Math.abs(P.lat) > 90 || Math.abs(P.lon) > 180 ||
+      P.a <= 0 || P.b <= 0 || P.a < P.b || P.vis <= 0 || P.gap <= 0 ||
+      P.cs < 2 || P.cs > 20 || P.maxAcc <= 0) {
+    $('msg').textContent = 'Valori non validi: controlla coordinate, assi (a deve essere ≥ b), visibilità, distanza e cella.';
+    return;
+  }
+
+  if (lastFix) pos = toLocal(lastFix.lat, lastFix.lon);
+  cellLayer.clearLayers(); stripLayer.clearLayers();
+  covered = new Set(); cellRects = {}; trail = []; trailLine.setLatLngs([]);
+  prevPos = null; prevGood = null; activeStrip = null; stripCursor = 0;
+
+  target = new Set();
+  const R = Math.max(P.a, P.b) + P.cs;
+  for (let i = Math.floor(-R / P.cs); i <= Math.ceil(R / P.cs); i++) {
+    for (let j = Math.floor(-R / P.cs); j <= Math.ceil(R / P.cs); j++) {
+      const cx = (i + 0.5) * P.cs, cy = (j + 0.5) * P.cs;
+      if (!inside(cx, cy)) continue;
+      const k = i + ',' + j;
+      target.add(k);
+      const c1 = toLL(i * P.cs, j * P.cs), c2 = toLL((i + 1) * P.cs, (j + 1) * P.cs);
+      cellRects[k] = L.rectangle([c1, c2], { stroke: false, fillColor: '#24314f', fillOpacity: 0.35 }).addTo(cellLayer);
+    }
+  }
+
+  const pts = [];
+  for (let k = 0; k <= 180; k++) {
+    const f = 2 * Math.PI * k / 180;
+    const q = fromEF(P.a * Math.cos(f), P.b * Math.sin(f));
+    pts.push(toLL(q.x, q.y));
+  }
+  if (ellipseLayer) map.removeLayer(ellipseLayer);
+  ellipseLayer = L.polyline(pts, { color: '#ffffff', weight: 2 }).addTo(map);
+
+  // Le strisce sono distribuite uniformemente, senza passaggi degeneri ai due vertici.
+  // La distanza reale non supera il valore impostato; se troppo ampia, viene segnalata.
+  const reliableRadius = Math.max(1, P.vis - P.maxAcc);
+  const effectiveGap = Math.min(P.gap, 2 * reliableRadius);
+  const edgeOffset = Math.max(0, P.b - reliableRadius);
+  const sVals = [0];
+  for (let d = effectiveGap; d < edgeOffset; d += effectiveGap) {
+    sVals.push(-d, d);
+  }
+  if (edgeOffset > 0) sVals.push(-edgeOffset, edgeOffset);
+  const uniqueS = [...new Set(sVals.map(v => Math.max(-P.b, Math.min(P.b, v)).toFixed(3)))].map(Number);
+  uniqueS.sort((u, v) => Math.abs(u) - Math.abs(v));
+
+  strips = [];
+  for (const sv of uniqueS) {
+    const half = P.a * Math.sqrt(Math.max(0, 1 - (sv / P.b) ** 2));
+    if (half < Math.max(2, P.cs / 2)) continue;
+    const p1 = fromEF(-half, sv), p2 = fromEF(half, sv);
+    const line = L.polyline([toLL(p1.x, p1.y), toLL(p2.x, p2.y)],
+      { color: 'rgba(255,255,255,0.35)', weight: 1 }).addTo(stripLayer);
+    strips.push({ id: strips.length, s: sv, p1, p2, line, done: false });
+  }
+
+  if (pos) markCovered(pos, lastFix ? lastFix.acc : P.maxAcc);
+  map.fitBounds(ellipseLayer.getBounds(), { padding: [20, 20] });
+  $('warn').textContent = P.vis <= P.maxAcc
+    ? 'ATTENZIONE: errore GPS pari o superiore alla visibilità. La copertura non sarà considerata affidabile.'
+    : (P.gap > effectiveGap
+      ? 'Distanza tra strisce ridotta automaticamente a ' + effectiveGap.toFixed(1) + ' m per tenere conto della visibilità e dell’errore GPS.'
+      : '');
+  update();
+}
+
+// --- copertura ---------------------------------------------------------
+function markPointCovered(p, acc) {
+  // Copertura prudenziale: sottrae l'errore GPS dalla distanza di individuazione.
+  const r = Math.max(0, P.vis - Math.max(0, acc || 0));
+  if (r < P.cs / 2) return;
+  const cs = P.cs;
+  for (let i = Math.floor((p.x - r) / cs); i <= Math.floor((p.x + r) / cs); i++) {
+    for (let j = Math.floor((p.y - r) / cs); j <= Math.floor((p.y + r) / cs); j++) {
+      const k = i + ',' + j;
+      if (covered.has(k) || !target.has(k)) continue;
+      if (Math.hypot((i + 0.5) * cs - p.x, (j + 0.5) * cs - p.y) <= r) {
+        covered.add(k);
+        cellRects[k].setStyle({ fillColor: '#2e8b57', fillOpacity: 0.55 });
+      }
+    }
+  }
+}
+
+function markCoveredSegment(a, b, acc) {
+  const d = Math.hypot(b.x - a.x, b.y - a.y);
+  const steps = Math.max(1, Math.ceil(d / Math.max(1, P.cs / 2)));
+  for (let n = 0; n <= steps; n++) {
+    const f = n / steps;
+    markPointCovered({ x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f }, acc);
+  }
+}
+
+function coveragePct() { return Math.round(covered.size / Math.max(1, target.size) * 100); }
+
+function resetCoverage() {
+  covered = new Set();
+  for (const k in cellRects) cellRects[k].setStyle({ fillColor: '#24314f', fillOpacity: 0.35 });
+  trail = []; trailLine.setLatLngs([]); prevPos = null; prevGood = null;
+  activeStrip = null; stripCursor = 0;
+  strips.forEach(st => { st.done = false; st.line.setStyle({ color: 'rgba(255,255,255,0.35)', weight: 1 }); });
+  update();
+}
+
+function nextStrip() {
+  while (stripCursor < strips.length && strips[stripCursor].done) stripCursor++;
+  return strips[stripCursor] || null;
+}
+
+function finishActiveStrip() {
+  if (!activeStrip) return;
+  activeStrip.st.done = true;
+  activeStrip.st.line.setStyle({ color: '#2e8b57', weight: 2 });
+  activeStrip = null;
+  stripCursor++;
+}
+
+// --- GPS e orientamento -------------------------------------------------
+function onFix(p) {
+  const c = p.coords;
+  lastFix = { lat: c.latitude, lon: c.longitude, acc: c.accuracy };
+  if (isNaN(P.lat)) {
+    P.lat = lastFix.lat; P.lon = lastFix.lon;
+    $('lat').value = P.lat.toFixed(6); $('lon').value = P.lon.toFixed(6);
+    map.setView([P.lat, P.lon], 17);
+  }
+  const cur = toLocal(lastFix.lat, lastFix.lon);
+  const accuracyOK = Number.isFinite(c.accuracy) && c.accuracy <= P.maxAcc;
+
+  if (prevPos) {
+    const dx = cur.x - prevPos.x, dy = cur.y - prevPos.y;
+    const distance = Math.hypot(dx, dy);
+    if (distance > 2) moveHeading = (Math.atan2(dx, dy) * 180 / Math.PI + 360) % 360;
+  }
+
+  if (!prevPos || Math.hypot(cur.x - prevPos.x, cur.y - prevPos.y) > 1) {
+    trail.push(cur);
+    trailLine.addLatLng(toLL(cur.x, cur.y));
+  }
+
+  if (accuracyOK) {
+    if (prevGood) markCoveredSegment(prevGood, cur, Math.max(prevGood.acc, c.accuracy));
+    else markPointCovered(cur, c.accuracy);
+    prevGood = { x: cur.x, y: cur.y, acc: c.accuracy };
+  } else {
+    prevGood = null;
+  }
+
+  prevPos = cur;
+  pos = cur;
+  meMarker.setLatLng(toLL(cur.x, cur.y));
+  if (!map.hasLayer(meMarker)) meMarker.addTo(map);
+  update();
+}
+
+function startGPS() {
+  if (!('geolocation' in navigator)) {
+    $('sub').textContent = 'Questo browser non supporta la geolocalizzazione.';
+    return;
+  }
+  if (watchId !== null) return;
+  $('sub').textContent = 'GPS in acquisizione… concedi il permesso di posizione se richiesto.';
+  watchId = navigator.geolocation.watchPosition(
+    onFix,
+    err => {
+      const messages = {
+        1: 'Permesso GPS negato: abilita la posizione per questo sito nelle impostazioni del browser.',
+        2: 'Posizione GPS non disponibile: controlla GPS e segnale.',
+        3: 'Rilevamento GPS scaduto: continuo ad attendere nuovi aggiornamenti.'
+      };
+      $('sub').textContent = messages[err.code] || ('Errore GPS: ' + err.message);
+      if (err.code === 1 && watchId !== null) {
+        navigator.geolocation.clearWatch(watchId);
+        watchId = null;
+      }
+    },
+    { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 }
+  );
+}
+
+function stopGPS() {
+  if (watchId !== null) {
+    navigator.geolocation.clearWatch(watchId);
+    watchId = null;
+  }
+  $('sub').textContent = 'GPS fermato. Il percorso registrato resta visibile.';
+}
+
+function onOrient(e) {
+  let h = null;
+  if (typeof e.webkitCompassHeading === 'number' && e.webkitCompassHeading >= 0) h = e.webkitCompassHeading;
+  else if (e.alpha != null) h = (360 - e.alpha) % 360;
+  if (h != null) devHeading = h;
+}
+window.addEventListener('deviceorientationabsolute', onOrient);
+window.addEventListener('deviceorientation', onOrient);
+
+// --- voce --------------------------------------------------------------
+function say(text, key) {
+  if (!voiceOn || !window.speechSynthesis) return;
+  const now = Date.now();
+  if (key === lastKey && now - lastTime < 20000) return;
+  lastKey = key; lastTime = now;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = 'it-IT';
+  speechSynthesis.speak(u);
+}
+
+// --- indicazioni -------------------------------------------------------
+function update() {
+  const msg = $('msg'), sub = $('sub'), warn = $('warn'), near = $('near');
+  if (!strips.length) { msg.textContent = 'Imposta l’ellisse e premi “Genera ricerca”.'; return; }
+  if (!pos) { msg.textContent = 'In attesa della posizione GPS…'; return; }
+
+  const inArea = inside(pos.x, pos.y);
+  const gpsOK = lastFix && lastFix.acc <= P.maxAcc;
+  warn.textContent = '';
+  near.textContent = '';
+  if (!gpsOK) warn.textContent = 'GPS poco preciso: questo punto non aumenta la copertura.';
+  else if (!inArea) warn.textContent = 'Sei fuori dall’area: torna verso il settore di ricerca.';
+
+  if (probe) {
+    const dp = Math.hypot(pos.x - probe.x, pos.y - probe.y);
+    if (dp <= 5) near.textContent = 'SONDA VICINA: ' + dp.toFixed(1) + ' m';
+  }
+
+  let st = activeStrip ? activeStrip.st : nextStrip();
+  if (!st) {
+    msg.textContent = 'Tutte le strisce sono state percorse.';
+    sub.textContent = 'Copertura stimata prudenziale: ' + coveragePct() + '% · celle controllate ' +
+      covered.size + '/' + target.size + '. Non equivale a probabilità di ritrovamento.';
+    targetLine.setLatLngs([]);
+    say('Tutte le strisce sono state percorse', 'done');
+    return;
+  }
+
+  if (!activeStrip) {
+    const d1 = Math.hypot(st.p1.x - pos.x, st.p1.y - pos.y);
+    const d2 = Math.hypot(st.p2.x - pos.x, st.p2.y - pos.y);
+    activeStrip = { st, start: d1 <= d2 ? st.p1 : st.p2, end: d1 <= d2 ? st.p2 : st.p1 };
+  }
+
+  const start = activeStrip.start, end = activeStrip.end;
+  const dStart = Math.hypot(start.x - pos.x, start.y - pos.y);
+  const dEnd = Math.hypot(end.x - pos.x, end.y - pos.y);
+  const len = Math.hypot(end.x - start.x, end.y - start.y);
+  const brg = bearing(pos, start);
+  const hd = heading();
+  const rel = hd == null ? null : (brg - hd + 360) % 360;
+  const dirTxt = rel == null ? 'verso ' + cardinal(brg)
+    : (rel < 25 || rel > 335) ? 'dritto' : (rel <= 180 ? 'a destra' : 'a sinistra');
+
+  $('arrow').style.transform = 'rotate(' + (rel != null ? rel : brg) + 'deg)';
+  targetLine.setLatLngs([toLL(pos.x, pos.y), toLL(start.x, start.y)]);
+
+  // La direzione rimane bloccata: la striscia si conclude solo arrivando al suo estremo.
+  if (dEnd <= Math.max(4, (lastFix?.acc || 0) * 1.5)) {
+    finishActiveStrip();
+    update();
+    return;
+  }
+
+  st.line.setStyle({ color: '#f5a623', weight: 4 });
+  msg.textContent = dStart < 4
+    ? 'Striscia in corso: prosegui verso ' + cardinal(bearing(start, end)) + ' · circa ' + Math.round(dEnd) + ' m'
+    : 'Raggiungi l’inizio della striscia: ' + Math.round(dStart) + ' m ' + dirTxt;
+
+  sub.textContent = 'Striscia ' + (stripCursor + 1) + '/' + strips.length +
+    ' · copertura stimata ' + coveragePct() + '% · GPS ±' + Math.round(lastFix.acc) + ' m' +
+    (gpsOK ? '' : ' · copertura sospesa per errore GPS') +
+    (devHeading == null ? ' · direzione da movimento, non bussola' : '');
+
+  if (!inArea) {
+    const bc = bearing(pos, { x: 0, y: 0 });
+    const hc = heading();
+    const rc = hc == null ? null : (bc - hc + 360) % 360;
+    const dc = rc == null ? 'verso ' + cardinal(bc) : (rc < 25 || rc > 335) ? 'dritto' : (rc <= 180 ? 'a destra' : 'a sinistra');
+    say('Sei fuori dall’area. Vai ' + (dc === 'dritto' ? 'dritto' : 'gira ' + dc) + ' verso il centro', 'out' + dc);
+  } else if (dStart >= 4) {
+    say((dirTxt === 'dritto' ? 'Vai dritto' : 'Gira ' + dirTxt) + ' per ' + Math.round(dStart) + ' metri', dirTxt + Math.round(dStart / 5));
+  } else {
+    say('Prosegui verso ' + cardinal(bearing(start, end)), 'on' + st.id);
+  }
+}
+
+// --- sonda segreta e suono ---------------------------------------------
+function newProbe() {
+  if (!strips.length) { $('probeInfo').textContent = 'Genera prima la ricerca.'; return; }
+  let t, s;
+  do { t = (Math.random() * 2 - 1) * P.a; s = (Math.random() * 2 - 1) * P.b; }
+  while ((t / P.a) ** 2 + (s / P.b) ** 2 > 1);
+  probe = fromEF(t, s);
+  revealed = false;
+  if (probeMarker) { map.removeLayer(probeMarker); probeMarker = null; }
+  $('probeInfo').textContent = 'Sonda segreta generata. Suona sotto 5 m.';
+}
+function beep() {
+  if (!actx) return;
+  const o = actx.createOscillator(), g = actx.createGain();
+  o.frequency.value = 880; g.gain.value = 0.3;
+  o.connect(g); g.connect(actx.destination);
+  o.start(); o.stop(actx.currentTime + 0.08);
+}
+function soundLoop() {
+  let wait = 600;
+  if (soundOn && probe && pos) {
+    const d = Math.hypot(pos.x - probe.x, pos.y - probe.y);
+    if (d <= 5) { beep(); wait = Math.max(150, d / 5 * 800); }
+  }
+  setTimeout(soundLoop, wait);
+}
+
+// --- eventi ------------------------------------------------------------
+$('setCenter').onclick = () => {
+  if (!lastFix) { $('sub').textContent = 'GPS in acquisizione: attendo il primo fix…'; return; }
+  $('lat').value = lastFix.lat.toFixed(6); $('lon').value = lastFix.lon.toFixed(6);
+  map.setView([lastFix.lat, lastFix.lon], Math.max(map.getZoom(), 17));
+};
+$('build').onclick = build;
+$('start').onclick = startGPS;
+$('stop').onclick = stopGPS;
+$('voice').onclick = () => {
+  voiceOn = !voiceOn;
+  $('voice').textContent = voiceOn ? 'Voce: ON' : 'Voce: OFF';
+  if (!voiceOn && window.speechSynthesis) speechSynthesis.cancel();
+};
+$('reset').onclick = resetCoverage;
+$('newProbe').onclick = newProbe;
+$('sound').onclick = () => {
+  soundOn = !soundOn;
+  if (soundOn && !actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+  if (actx && actx.state === 'suspended') actx.resume();
+  $('sound').textContent = soundOn ? 'Suono: ON' : 'Suono: OFF';
+};
+$('reveal').onclick = () => {
+  if (!probe || probeMarker) return;
+  const [la, lo] = toLL(probe.x, probe.y);
+  probeMarker = L.circleMarker([la, lo], { radius: 7, color: '#ff5a5a', fillColor: '#ff5a5a', fillOpacity: 1 }).addTo(map);
+  revealed = true;
+};
+$('found').onclick = () => {
+  if (!probe) { $('probeInfo').textContent = 'Genera prima la sonda.'; return; }
+  if (!trail.length) { $('probeInfo').textContent = 'Nessun percorso registrato.'; return; }
+  const d = Math.min(...trail.map(p => Math.hypot(p.x - probe.x, p.y - probe.y)));
+  $('probeInfo').textContent = (d <= P.vis ? 'Sonda entro la visibilità teorica del percorso' : 'Sonda fuori dalla visibilità teorica del percorso') +
+    ' (distanza minima ' + d.toFixed(1) + ' m). Test geometrico, non prova di rilevamento.';
+};
+
+soundLoop();
+update();
+startGPS(); // Avvio automatico: il GPS resta attivo finché la pagina rimane aperta.
+</script>
+</body>
+</html>
