@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Puntamento pallone v49</title>
+<title>Puntamento pallone v50</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
@@ -71,10 +71,10 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
 </head>
 <body>
 
-<h1>Puntamento pallone v49</h1>
-<div class="dim" id="status">v49 - Avvio in corso.</div>
+<h1>Puntamento pallone v50</h1>
+<div class="dim" id="status">v50 - Avvio in corso.</div>
 
-<div class="card">
+<div class="card" style="display:none">
   <div class="row"><button id="startBtn" class="big" style="display:none">Attiva sensori</button></div>
 
   <select id="source" style="display:none"><option value="live" selected>Live (SondeHub)</option></select>
@@ -1183,7 +1183,7 @@ async function refreshLanding(serial) {
     const N=await geoidOffset(serial);
     const res=await modelloRicerca(serial,N);
     landCache[serial]={t:Date.now(),res,err:null,N};
-  } catch(e) { landCache[serial]={t:Date.now(),res:null,err:e.message,N:offsetCache[serial]}; }
+  } catch(e) { const prev=landCache[serial]; landCache[serial]={t:Date.now(),res:prev&&prev.res?prev.res:null,err:e.message,N:offsetCache[serial]}; }
   finally { landingModelBusy.delete(serial); }
   // v44: non si rifà più il fit della mappa qui: ogni calcolo finito ricentrava la vista
   if(chosen===serial){buildTrail();updateInfo();updateMap();}
@@ -1336,7 +1336,7 @@ function updateMap() {
     const r=lc.res, ring=[];const br=rad(r.bearing||0),a=Math.max(10,r.semiMajor90||r.r90||500),b=Math.max(10,r.semiMinor90||r.r90||300);
     for(let i=0;i<=72;i++){const t=2*Math.PI*i/72,along=a*Math.cos(t),across=b*Math.sin(t);const east=along*Math.sin(br)+across*Math.cos(br),north=along*Math.cos(br)-across*Math.sin(br);ring.push([r.lat+north/M_LAT,r.lon+east/(M_LAT*Math.cos(rad(r.lat)))]);}
     // v49: il cerchio compare solo quando il pallone è fermo da almeno 5 minuti
-    const landed=!!(r.observed && Date.now()-r.observed.ts>=5*60e3);
+    const landed=!!(r.observed && Date.now()-r.observed.ts>=5*60e3) || (cur && Date.now()-cur.ts>=5*60e3 && (r.hAG||0)<50);
     const ellipse=landed?L.polygon(ring,{color:"#ffe14d",weight:2,fillColor:"#ffe14d",fillOpacity:.16}).addTo(mapLayer):L.circle([r.lat,r.lon],{radius:300});
     L.circleMarker([r.lat,r.lon],{radius:8,color:"#ffe14d",fillColor:"#ffe14d",fillOpacity:1}).bindTooltip("Centro previsto · ellisse simulata 90%").addTo(mapLayer);
     fitLayer=ellipse;
