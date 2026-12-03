@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Test griglia di ricerca v3</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1020;--fg:#e8edf7;--dim:#8a94a8;--card:#121a30;--line:#22304f;--ok:#3ddc84}
+*{box-sizing:border-box}
+body{margin:0;padding:12px;background:var(--bg);color:var(--fg);font-family:system-ui,sans-serif}
+h1{font-size:18px;margin:8px 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin:8px 0}
+.dim{color:var(--dim);font-size:13px}
+label{display:block;margin:6px 0;font-size:14px}
+input,select{width:110px;padding:6px;border-radius:8px;background:#16203a;color:var(--fg);border:1px solid #2a3450;font-size:15px}
+button{font-size:16px;padding:10px 12px;border-radius:10px;border:1px solid #2a3450;background:#16203a;color:var(--fg);margin:4px 2px}
+canvas{width:100%;height:auto;background:#0e1a30;border-radius:10px;border:1px solid var(--line)}
+</style>
+</head>
+<body>
+<h1>Test griglia di ricerca v3</h1>
+<div class="dim">Pagina di prova. Usa il GPS del telefono, non tocca i dati dei palloni.</div>
+
+<div class="card">
+  <label>Semiasse lungo ellisse (m) <input id="a" type="number" value="50"></label>
+  <label>Semiasse corto ellisse (m) <input id="b" type="number" value="25"></label>
+  <label>Cella della griglia (m) <select id="cell"><option value="10">10 m</option><option value="15" selected>15 m</option><option value="5">5 m</option></select></label>
+  <label>Sonda visibile da (m) <input id="rS" type="number" value="10"></label>
+  <label>Paracadute visibile da (m) <input id="rP" type="number" value="20"></label>
+  <button id="setCenter">Imposta centro ellisse qui</button>
+  <button id="genSecret">Genera sonda segreta</button>
+  <button id="reveal">Mostra posizione segreta</button>
+  <label>Suono sotto (m) <input id="thr" type="number" value="15"></label>
+  <button id="sound">Attiva suono</button>
+  <button id="found">Trovato</button>
+  <button id="reset">Azzera</button>
+  <div id="info" class="dim" style="margin-top:8px">In attesa del GPS...</div>
+  <div id="nav" style="margin-top:8px;font-size:16px"></div>
+  <div style="text-align:center"><svg id="arrow" width="90" height="90" viewBox="0 0 100 100" style="transition:transform .2s"><polygon points="50,4 84,92 50,72 16,92" fill="#ffb020" stroke="#000" stroke-width="3"/></svg></div>
+  <div id="near" style="font-size:20px;font-weight:700;color:#ffb020;min-height:26px"></div>
+</div>
+
+<div class="card">
+  <canvas id="cv" width="600" height="600"></canvas>
+  <div class="dim">Celle verdi: passate dal tuo percorso entro il raggio di vista. Grigie: ancora da coprire. Bianco: ellisse. Rosso: sonda segnata. Cerchio blu: tu.</div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const M_LAT = 111000;
+let revealed = false;
+let me = null, centerPt = null, sondaPt = null, secretPt = null, track = [], startTs = null, watchId = null;
+
+function toXY(lat, lon) {
+  if (!centerPt) return null;
+  const x = (lon - centerPt.lon) * M_LAT * Math.cos(centerPt.lat * Math.PI / 180);
+  const y = (lat - centerPt.lat) * M_LAT;
+  return { x, y };
+}
+function dist(p, q) { return Math.hypot(p.x - q.x, p.y - q.y); }
+
+function startWatch() {
+  if (!navigator.geolocation) { $("info").textContent = "GPS non disponibile."; return; }
+  watchId = navigator.geolocation.watchPosition(pos => {
+    const c = pos.coords;
+    me = { lat: c.latitude, lon: c.longitude, acc: c.accuracy, ts: pos.timestamp || Date.now() };
+    if (startTs === null) startTs = me.ts;
+    if (!centerPt) { draw(); return; }
+    const xy = toXY(me.lat, me.lon);
+    const last = track[track.length - 1];
+    if (!last || dist(last, xy) > 1) track.push(xy);
+    draw(); status();
+  }, err => { $("info").textContent = "Errore GPS: " + err.message; },
+  { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
+}
+
+function status() {
+  if (!centerPt || !me) return;
+  const cell = Number($("cell").value);
+  const cov = coverage(cell);
+  const min = startTs ? Math.round((me.ts - startTs) / 60000) : 0;
+  $("info").textContent = "Celle coperte: " + cov.done + " / " + cov.total + " (" + Math.round(cov.done / cov.total * 100) + "%) · tempo " + min + " min · precisione GPS ±" + Math.round(me.acc) + " m";
+}
+
+function inEllipse(p) {
+  const a = Number($("a").value), b = Number($("b").value);
+  return (p.x / a) ** 2 + (p.y / b) ** 2 <= 1;
+}
+
+// Celle dentro l'ellisse, coperte se un punto del percorso passa entro il raggio di vista della sonda
+function coverage(cell) {
+  const a = Number($("a").value), b = Number($("b").value), r = Number($("rS").value);
+  const cells = [];
+  for (let x = -a; x <= a; x += cell) for (let y = -b; y <= b; y += cell) {
+    const c = { x: x + cell / 2, y: y + cell / 2 };
+    if (inEllipse(c)) cells.push(c);
+  }
+  let done = 0;
+  for (const c of cells) if (track.some(p => dist(p, c) <= r)) done++;
+  return { done, total: cells.length, cells };
+}
+
+function draw() {
+  const cv = $("cv"), ctx = cv.getContext("2d");
+  const W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+  if (!centerPt) { ctx.fillStyle = "#8a94a8"; ctx.font = "16px system-ui"; ctx.fillText("Premi 'Imposta centro' per iniziare", 20, 40); return; }
+  const a = Number($("a").value), b = Number($("b").value), cell = Number($("cell").value), r = Number($("rS").value);
+  const span = Math.max(a, b) * 1.4 + 10;
+  const sc = Math.min(W, H) / (2 * span);
+  const X = x => W / 2 + x * sc, Y = y => H / 2 - y * sc;
+
+  const cov = coverage(cell);
+  for (const c of cov.cells) {
+    const hit = track.some(p => dist(p, c) <= r);
+    ctx.fillStyle = hit ? "rgba(61,220,132,.45)" : "rgba(138,148,168,.25)";
+    ctx.fillRect(X(c.x - cell / 2), Y(c.y + cell / 2), cell * sc, cell * sc);
+  }
+  ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.beginPath();
+  for (let t = 0; t <= 360; t += 2) {
+    const q = t * Math.PI / 180, x = a * Math.cos(q), y = b * Math.sin(q);
+    t ? ctx.lineTo(X(x), Y(y)) : ctx.moveTo(X(x), Y(y));
+  }
+  ctx.stroke();
+  ctx.strokeStyle = "#ffb020"; ctx.lineWidth = 2; ctx.beginPath();
+  track.forEach((p, i) => i ? ctx.lineTo(X(p.x), Y(p.y)) : ctx.moveTo(X(p.x), Y(p.y)));
+  ctx.stroke();
+  if (sondaPt) {
+    ctx.fillStyle = "#ff5a5a"; ctx.beginPath(); ctx.arc(X(sondaPt.x), Y(sondaPt.y), 6, 0, 2 * Math.PI); ctx.fill();
+  }
+  if (revealed && secretPt) {
+    ctx.fillStyle = "#ff5a5a"; ctx.beginPath(); ctx.arc(X(secretPt.x), Y(secretPt.y), 6, 0, 2 * Math.PI); ctx.fill();
+  }
+  if (me) {
+    const p = toXY(me.lat, me.lon);
+    ctx.strokeStyle = "#4da3ff"; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(X(p.x), Y(p.y), 7, 0, 2 * Math.PI); ctx.stroke();
+  }
+}
+
+$("setCenter").onclick = () => {
+  if (!me) { $("info").textContent = "Aspetta il GPS."; return; }
+  centerPt = { lat: me.lat, lon: me.lon };
+  track = []; startTs = me.ts; draw(); status();
+};
+function gauss() { let u=0,v=0; while(!u)u=Math.random(); while(!v)v=Math.random(); return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v); }
+$("genSecret").onclick = () => {
+  if (!centerPt) { $("info").textContent = "Imposta prima il centro."; return; }
+  const a = Number($("a").value), b = Number($("b").value);
+  let x, y;
+  do { x = gauss() * a / 2; y = gauss() * b / 2; } while ((x / a) ** 2 + (y / b) ** 2 > 1);
+  secretPt = { x, y }; revealed = false; sondaPt = null;
+  // le coordinate restano in memoria: non vengono scritte a schermo
+  $("info").textContent = "Sonda segreta generata. Posizione nascosta: mettila a terra (vedi nota sotto) e poi cerca.";
+  draw();
+};
+$("reveal").onclick = () => {
+  if (!secretPt || !centerPt) { $("info").textContent = "Nessuna sonda segreta."; return; }
+  revealed = true;
+  const lat = centerPt.lat + secretPt.y / M_LAT;
+  const lon = centerPt.lon + secretPt.x / (M_LAT * Math.cos(centerPt.lat * Math.PI / 180));
+  $("info").textContent = "Posizione segreta: " + lat.toFixed(6) + ", " + lon.toFixed(6) + " (distanza dal centro " + Math.hypot(secretPt.x, secretPt.y).toFixed(1) + " m)";
+  draw();
+};
+$("found").onclick = () => {
+  if (!secretPt) { $("info").textContent = "Genera prima la sonda segreta."; return; }
+  const r = Number($("rS").value);
+  const d = Math.min(...track.map(p => dist(p, secretPt)));
+  const ok = d <= r;
+  const min = Math.round((me.ts - startTs) / 60000);
+  $("info").textContent = (ok ? "Sonda coperta dal percorso" : "Sonda NON coperta dal percorso") +
+    " · distanza minima dal percorso " + d.toFixed(1) + " m · tempo " + min + " min";
+};
+$("reset").onclick = () => { centerPt = null; sondaPt = null; track = []; startTs = null; draw(); $("info").textContent = "Azzerato."; };
+
+let heading = null;
+window.addEventListener("deviceorientation", e => {
+  let h = null;
+  if (typeof e.webkitCompassHeading === "number" && e.webkitCompassHeading >= 0) h = e.webkitCompassHeading;
+  else if (e.alpha != null) h = (360 - e.alpha + 360) % 360;
+  if (h != null) heading = h;
+});
+// Freccia verso la cella libera più vicina (non verso la sonda segreta)
+function updateNav() {
+  if (!centerPt || !me) return;
+  const p = toXY(me.lat, me.lon);
+  const cell = Number($("cell").value), r = Number($("rS").value);
+  const cov = coverage(cell);
+  let best = null;
+  for (const c of cov.cells) {
+    if (track.some(q => dist(q, c) <= r)) continue;
+    const d = dist(p, c);
+    if (!best || d < best.d) best = { c, d };
+  }
+  if (!best) { $("nav").textContent = "Griglia coperta."; return; }
+  const bearing = (Math.atan2(best.c.x - p.x, best.c.y - p.y) * 180 / Math.PI + 360) % 360;
+  const rel = heading == null ? bearing : (bearing - heading + 360) % 360;
+  $("arrow").style.transform = "rotate(" + rel + "deg)";
+  $("nav").textContent = "Cella libera più vicina: " + best.d.toFixed(0) + " m" +
+    (heading == null ? " · bussola non disponibile: freccia riferita al nord" : "");
+}
+// Suono di vicinanza alla sonda segreta: più veloce quanto più si è vicini
+let soundOn = false, actx = null;
+function beepNow() {
+  if (!actx) return;
+  const o = actx.createOscillator(), g = actx.createGain();
+  o.frequency.value = 880; g.gain.value = 0.35;
+  o.connect(g); g.connect(actx.destination);
+  o.start(); o.stop(actx.currentTime + 0.08);
+}
+function soundTick() {
+  let wait = 500;
+  if (soundOn && secretPt && me && centerPt) {
+    const p = toXY(me.lat, me.lon);
+    const d = dist(p, secretPt);
+    const thr = Number($("thr").value) || 15;
+    if (d <= thr) {
+      beepNow();
+      wait = Math.max(120, d / thr * 1000);
+      $("near").textContent = "SONDA VICINA: " + d.toFixed(1) + " m";
+    } else {
+      $("near").textContent = "";
+    }
+  }
+  setTimeout(soundTick, wait);
+}
+$("sound").onclick = () => {
+  if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+  if (actx.state === "suspended") actx.resume();
+  soundOn = !soundOn;
+  $("sound").textContent = soundOn ? "Suono: ON" : "Attiva suono";
+};
+soundTick();
+setInterval(() => { updateNav(); }, 1000);
+
+startWatch();
+draw();
+</script>
+</body>
+</html>
