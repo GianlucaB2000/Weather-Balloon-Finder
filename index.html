@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Puntamento pallone v52</title>
+<title>Puntamento pallone v53</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
@@ -71,8 +71,8 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
 </head>
 <body>
 
-<h1>Puntamento pallone v52</h1>
-<div class="dim" id="status">v52 - Avvio in corso.</div>
+<h1>Puntamento pallone v53</h1>
+<div class="dim" id="status">v53 - Avvio in corso.</div>
 
 <div class="card" style="display:none">
   <div class="row"><button id="startBtn" class="big" style="display:none">Attiva sensori</button></div>
@@ -1343,7 +1343,7 @@ function updateMap() {
     // v51: l'ellisse compare 60 s dopo l'ultimo dato di discesa, oppure dopo 60 s di posizione ferma
   const landed=!!(r.observed && Date.now()-r.observed.ts>=60e3) || (cur && Date.now()-cur.ts>=60e3);
     const ellipse=landed?L.polygon(ring,{color:"#ffe14d",weight:2,fillColor:"#ffe14d",fillOpacity:.16}).addTo(mapLayer):L.circle([r.lat,r.lon],{radius:300});
-    L.circleMarker([r.lat,r.lon],{radius:8,color:"#ffe14d",fillColor:"#ffe14d",fillOpacity:1}).bindTooltip("Centro previsto · ellisse simulata 90%").addTo(mapLayer);
+    L.circleMarker([r.lat,r.lon],{radius:8,color:"#ffe14d",fillColor:"#ffe14d",fillOpacity:1}).bindPopup(linkMenu(r.lat,r.lon,"Centro previsto · ellisse simulata 90%")).addTo(mapLayer);
     fitLayer=ellipse;
     if(r.observed){
       L.circleMarker([r.observed.lat,r.observed.lon],{radius:7,color:"#35e0c1",fillColor:"#35e0c1",fillOpacity:1}).bindTooltip("Posizione stabile osservata dopo la discesa").addTo(mapLayer);
