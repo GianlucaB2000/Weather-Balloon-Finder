@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Puntamento pallone v51</title>
+<title>Puntamento pallone v52</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
@@ -71,8 +71,8 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
 </head>
 <body>
 
-<h1>Puntamento pallone v51</h1>
-<div class="dim" id="status">v51 - Avvio in corso.</div>
+<h1>Puntamento pallone v52</h1>
+<div class="dim" id="status">v52 - Avvio in corso.</div>
 
 <div class="card" style="display:none">
   <div class="row"><button id="startBtn" class="big" style="display:none">Attiva sensori</button></div>
@@ -399,7 +399,7 @@ const offsetCache = {};
 const landCache = {};
 let trail = null, lastTrailBuild = 0;
 let viewTs = null, playTimer = null;   // viewTs = null significa "adesso"
-let mapObj = null, mapLayer = null, mapFitFor = null;
+let mapObj = null, mapLayer = null, mapFitFor = null, phoneLayer = null;
 let fitNow = false;
 let searchActive = false, searchWatchId = null, walkPoints = [], walkDistance = 0;
 let landingModelBusy = new Set();
@@ -498,6 +498,7 @@ function initLocation() {
     gpsAltitudeAccuracy=Number.isFinite(pos.coords.altitudeAccuracy)?pos.coords.altitudeAccuracy:null;
     gpsUpdatedAt=pos.timestamp||Date.now();
     gpsInfo={lat:pos.coords.latitude,lon:pos.coords.longitude,acc:pos.coords.accuracy,alt:pos.coords.altitude,altAcc:pos.coords.altitudeAccuracy,speed:pos.coords.speed,heading:pos.coords.heading,ts:gpsUpdatedAt};
+    drawPhoneMarker();
     // La quota GPS non viene applicata: il datum verticale può differire dalla quota MSL.
     $("status").textContent="GPS aggiornato · accuratezza dichiarata "+(gpsAccuracy==null?"n/d":"±"+Math.round(gpsAccuracy)+" m")+(gpsAccuracy>50?" · ATTENZIONE: precisione bassa, la direzione AR può essere errata":"");
     updateDiagnostics();
@@ -1274,6 +1275,7 @@ function ensureMap() {
     maxZoom: 18, attribution: "© OpenStreetMap"
   }).addTo(mapObj);
   mapLayer = L.layerGroup().addTo(mapObj);
+  phoneLayer = L.layerGroup().addTo(mapObj);
 }
 // Nessun pallone selezionato: la mappa mostra il prossimo lancio previsto
 let nextDrawn = undefined;
@@ -1365,12 +1367,13 @@ function updateMap() {
     if(fitLayer&&fitNow)fitLayer.getBounds().extend(walk.getBounds());
   }
   if(fitLayer&&fitNow){mapObj.fitBounds(fitLayer.getBounds(),{padding:[20,20]});fitNow=false;}
-  drawPhoneMarker();
   setTimeout(() => mapObj.invalidateSize(), 0);
 }
 // v51: posizione GPS del telefono sulla mappa. Il browser non espone satelliti né RSSI.
 function drawPhoneMarker() {
-  if (!gpsInfo || !mapLayer) return;
+  ensureMap();
+  if (!gpsInfo || !phoneLayer) return;
+  phoneLayer.clearLayers();
   const g = gpsInfo;
   const f = (v, u, d = 0) => (v == null || !Number.isFinite(v)) ? "non disponibile" : v.toFixed(d) + u;
   const html = "<b>Telefono (GPS)</b><br>" +
@@ -1382,7 +1385,7 @@ function drawPhoneMarker() {
     "Ora fix: " + new Date(g.ts).toLocaleTimeString("it-IT") + "<br>" +
     "<span class='dim'>Satelliti e RSSI: non accessibili dal browser</span>";
   L.circleMarker([g.lat, g.lon], { radius: 7, color: "#35e0c1", fillColor: "#35e0c1", fillOpacity: 1 })
-    .bindPopup(html).addTo(mapLayer);
+    .bindPopup(html).addTo(phoneLayer);
 }
 
 // ===== Replay =====
