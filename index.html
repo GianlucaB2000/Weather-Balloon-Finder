@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Puntamento pallone v53</title>
+<title>Puntamento pallone v54</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
@@ -71,8 +71,8 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
 </head>
 <body>
 
-<h1>Puntamento pallone v53</h1>
-<div class="dim" id="status">v53 - Avvio in corso.</div>
+<h1>Puntamento pallone v54</h1>
+<div class="dim" id="status">v54 - Avvio in corso.</div>
 
 <div class="card" style="display:none">
   <div class="row"><button id="startBtn" class="big" style="display:none">Attiva sensori</button></div>
@@ -93,6 +93,7 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
   <table style="margin-top:8px"><tbody id="infoTable"></tbody></table>
   <div class="dim" id="predStatus" style="margin-top:6px"></div>
   <label class="dim" style="display:block;margin-top:6px"><input type="checkbox" id="showNext"> Mostra previsione del prossimo lancio (mappa e AR)</label>
+  <label class="dim" style="display:block;margin-top:6px">Lancio da mostrare: <select id="launchSel"><option value="11" selected>11 UTC</option><option value="23">23 UTC</option><option value="auto">automatico (orari stazione)</option></select></label>
   <label class="dim" style="display:block;margin-top:6px"><input type="checkbox" id="autoAR"> Apri AR quando scelgo un pallone</label>
   <div id="map"></div>
   <button id="mapCenter" style="margin-top:6px">Centra sulla zona</button>
@@ -344,12 +345,15 @@ function nextLaunchTime(site) {
   const now = new Date();
   const mins = parseLaunchMinutes(site && site.times);
   const fallback = !(mins && mins.length);
-  const usable = fallback ? [11 * 60, 23 * 60] : mins;
+  // v54: se l'utente sceglie 11 o 23 UTC, si usa quell'orario fisso
+  const pick = $("launchSel") ? $("launchSel").value : "auto";
+  const fixed = pick !== "auto";
+  const usable = fixed ? [Number(pick) * 60] : (fallback ? [11 * 60, 23 * 60] : mins);
   const midnight = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
   for (let k = 0; k < 3; k++) {
     for (const m of usable) {
       const t = midnight + k * 864e5 + m * 60e3;
-      if (t > now.getTime()) return { t, fallback };
+      if (t > now.getTime()) return { t, fallback: fallback && !fixed };
     }
   }
   return null;
@@ -760,6 +764,17 @@ async function refresh() {
     if (chosen) await fetchSerialTrack(chosen).catch(() => {});
     renderList();
     refreshHistories();
+    // v54: se nessun pallone è scelto, si sceglie automaticamente il più vicino nel raggio
+    if (!chosen) {
+      const vis = visibleBalloons();
+      if (vis.length) {
+        const prevAR = $("autoAR").checked;
+        $("autoAR").checked = false;
+        chooseBalloon(vis[0].s);
+        $("autoAR").checked = prevAR;
+        autoPicked = true;
+      }
+    }
     $("status").textContent = `Aggiornato alle ${new Date().toLocaleTimeString("it-IT")} - palloni: ${Object.keys(sondes).length}`;
     if (chosen) {
       if ($("source").value === "live") refreshForecast(chosen);
@@ -1220,7 +1235,9 @@ function renderList() {
     : '<tr><td colspan="5" class="dim">Nessuno.</td></tr>';
   document.querySelectorAll("a[data-s]").forEach(a => a.onclick = ev => { ev.preventDefault(); chooseBalloon(a.dataset.s); });
 }
+let autoPicked = false;
 function chooseBalloon(serial) {
+  autoPicked = false; // v54: una scelta manuale annulla la selezione automatica
   if(searchActive) stopWalkSearch();
   chosen = serial;
   if ($("autoAR").checked) setTimeout(openAR, 0);
@@ -1854,6 +1871,11 @@ function balloonDiameter(alt) {
   const k = Math.log(BAL_D_TOP / BAL_D0) / BAL_Z_TOP;
   return BAL_D0 * Math.exp(k * Math.max(0, alt));
 }
+// v54: data e ora chiare, in locale e in UTC
+function dateLabel(ms) {
+  const d = new Date(ms).toLocaleDateString("it-IT", { weekday: "short", day: "numeric", month: "long" });
+  return d + " ore " + clockAt(ms) + " locali (" + utcLabel(ms) + ")";
+}
 function utcLabel(ms) { return new Date(ms).toISOString().slice(11, 16) + " UTC"; }
 function clockAt(ms) { return new Date(ms).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" }); }
 
@@ -1911,7 +1933,7 @@ function updateInfo() {
   const nl = nextLaunchCache;
   const siteRow = site ? ["Sito di lancio più vicino", site.name + " · " + site.d.toFixed(0) + " km da te (database: " + sitesSource + (sitesError ? ", errore: " + sitesError : "") + ")"] : null;
   const nextRow = nl && nl.landing
-    ? ["Prossimo lancio (previsto)", nl.site + " · " + utcLabel(nl.t) + (nl.fallback ? " (orario indicativo)" : "") + " · atterraggio previsto " + utcLabel(nl.landing.ts) + " a " + (aimTo(nl.landing.lat, nl.landing.lon, 0).slant / 1000).toFixed(0) + " km da te"]
+    ? ["Prossimo lancio (previsto)", nl.site + " · " + dateLabel(nl.t) + (nl.fallback ? " (orario indicativo)" : "") + " · atterraggio previsto " + utcLabel(nl.landing.ts) + " a " + (aimTo(nl.landing.lat, nl.landing.lon, 0).slant / 1000).toFixed(0) + " km da te"]
     : nl && nl.err && nl.err !== "in corso" ? ["Prossimo lancio (previsto)", "non disponibile: " + nl.err] : null;
   const launchRow = launch
     ? ["Decollo (dai dati)", "alle " + clockAt(launch.ts) + " (" + launch.lat.toFixed(4) + ", " + launch.lon.toFixed(4) + ")"]
@@ -1925,7 +1947,7 @@ function updateInfo() {
 
   const note = stale ? " - ATTENZIONE: dato di " + Math.round(ageMin) + " min fa" : "";
   const trendTxt = vNow > 0.3 ? "↑ sale" : vNow < -0.3 ? "↓ scende" : "stabile";
-  $("balloonInfo").textContent = `Pallone ${chosen}` + (stale ? " (dati non recenti)" : "");
+  $("balloonInfo").textContent = `Pallone ${chosen}` + (stale ? " (dati non recenti)" : "") + (autoPicked ? " · selezionato automaticamente (il più vicino)" : "");
   const rows = [
     ["Ora ultimo dato", clockAt(p.ts) + note],
     ["Quota all'ultimo dato", (p.alt / 1000).toFixed(2) + " km"],
@@ -2230,14 +2252,28 @@ function visibleBalloons() {
   out.sort((a, b) => a.g.slant - b.g.slant);
   return out;
 }
+let lastDotsAt = 0;
 function drawAirDots(az, el) {
   const box = $("arPoints");
   const seen = new Set();
-  for (const { s, d } of visibleBalloons()) {
-    const p = projAim(d.lat, d.lon, d.alt, az, el);
-    if (!p || !onScreenPt(p)) continue;
+  const animating = viewTs !== null;
+  const nowMs = performance.now();
+  for (const { s, g, d } of visibleBalloons()) {
     seen.add(s);
     let dot = apDots[s];
+    // v54: lontani (oltre 300 km) aggiornati ogni secondo, vicini ogni 250 ms
+    const every = g.slant / 1000 > 300 ? 1000 : 250;
+    if (dot && animating && nowMs - (dot._t || 0) < every) continue;
+    // in animazione ogni pallone si posiziona sulla sua storia alla data scelta
+    let pos = d;
+    if (animating) {
+      const hsrc = hist[s] && hist[s].pts && hist[s].pts.length ? hist[s].pts : (tracks[s] || []);
+      const at = positionAt(hsrc, viewTs);
+      if (!at) continue;
+      pos = at;
+    }
+    const p = projAim(pos.lat, pos.lon, pos.alt, az, el);
+    if (!p || !onScreenPt(p)) { if (dot) dot.style.display = "none"; continue; }
     if (!dot) {
       dot = document.createElement("div");
       dot.className = "apDot";
@@ -2246,6 +2282,7 @@ function drawAirDots(az, el) {
       box.appendChild(dot);
       apDots[s] = dot;
     }
+    dot._t = nowMs;
     dot.style.left = p.x + "px";
     dot.style.top = p.y + "px";
     dot.style.display = "block";
@@ -2281,6 +2318,7 @@ $("refreshBtn").onclick = refresh;
 $("radiusSel").onchange = () => { renderList(); refreshHistories(); };
 $("arBtn").onclick = openAR;
 $("showNext").onchange = () => { updateInfo(); updateMapNextLaunch(); };
+$("launchSel").onchange = () => { nextLaunchCache = null; refreshNextLaunch(); };
 $("arClose").onclick = closeAR;
 
 // ===== Avvio =====
