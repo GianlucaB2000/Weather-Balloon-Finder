@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Puntamento pallone v55</title>
+<title>Puntamento pallone v54</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
@@ -71,8 +71,8 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
 </head>
 <body>
 
-<h1>Puntamento pallone v55</h1>
-<div class="dim" id="status">v55 - Avvio in corso.</div>
+<h1>Puntamento pallone v54</h1>
+<div class="dim" id="status">v54 - Avvio in corso.</div>
 
 <div class="card" style="display:none">
   <div class="row"><button id="startBtn" class="big" style="display:none">Attiva sensori</button></div>
@@ -748,7 +748,7 @@ async function fetchHistory(serial) {
   }
 }
 async function refreshHistories() {
-  const todo = radiusBalloons().map(b => b.s).filter(s => !hist[s] || Date.now() - hist[s].t > HIST_TTL);
+  const todo = visibleBalloons().map(b => b.s).filter(s => !hist[s] || Date.now() - hist[s].t > HIST_TTL);
   for (let i = 0; i < todo.length; i += HIST_CONC) {
     await Promise.all(todo.slice(i, i + HIST_CONC).map(fetchHistory));
   }
@@ -2237,20 +2237,6 @@ $("legendBtn").addEventListener("click", () => {
 // ===== Palloni nel raggio sopra l'orizzonte, selezionabili dalla AR =====
 let arListOpen = false, lastArList = 0;
 const apDots = {};
-// v55: tutti i palloni nel raggio e nelle ultime 3 ore, anche sotto l'orizzonte adesso
-function radiusBalloons() {
-  const maxKm = Number($("radiusSel").value);
-  const out = [];
-  const now = Date.now();
-  for (const s of Object.keys(sondes)) {
-    const d = sondes[s];
-    if (now - d.ts > FRESH_MS) continue;
-    const g = aimTo(d.lat, d.lon, d.alt);
-    if (maxKm > 0 && g.slant / 1000 > maxKm) continue;
-    out.push({ s, g, d });
-  }
-  return out;
-}
 function visibleBalloons() {
   const maxKm = Number($("radiusSel").value);
   const out = [];
@@ -2272,8 +2258,7 @@ function drawAirDots(az, el) {
   const seen = new Set();
   const animating = viewTs !== null;
   const nowMs = performance.now();
-  const list = animating ? radiusBalloons() : visibleBalloons();
-  for (const { s, g, d } of list) {
+  for (const { s, g, d } of visibleBalloons()) {
     seen.add(s);
     let dot = apDots[s];
     // v54: lontani (oltre 300 km) aggiornati ogni secondo, vicini ogni 250 ms
@@ -2286,8 +2271,6 @@ function drawAirDots(az, el) {
       const at = positionAt(hsrc, viewTs);
       if (!at) continue;
       pos = at;
-      // visibile solo se, a quella data, era sopra l'orizzonte
-      if (aimTo(pos.lat, pos.lon, pos.alt).el <= 0) { if (dot) dot.style.display = "none"; continue; }
     }
     const p = projAim(pos.lat, pos.lon, pos.alt, az, el);
     if (!p || !onScreenPt(p)) { if (dot) dot.style.display = "none"; continue; }
