@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Puntamento pallone v57</title>
+<title>Puntamento pallone v58</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
@@ -71,8 +71,8 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
 </head>
 <body>
 
-<h1>Puntamento pallone v57</h1>
-<div class="dim" id="status">v57 - Avvio in corso.</div>
+<h1>Puntamento pallone v58</h1>
+<div class="dim" id="status">v58 - Avvio in corso.</div>
 
 <div class="card" style="display:none">
   <div class="row"><button id="startBtn" class="big" style="display:none">Attiva sensori</button></div>
@@ -148,8 +148,8 @@ details summary{cursor:pointer;color:var(--dim);margin:8px 0}
 <div class="dim" style="margin:6px 4px;font-size:11px">Dati: SondeHub</div>
 <div class="card">
   <b>Ricerca a terra</b>
-  <div class="dim">Ricerca con strisce, freccia e suono di vicinanza. Usa il file Ricerca_sonda_GPS_v6.html, che deve essere nello stesso repository.</div>
-  <iframe src="Ricerca_sonda_GPS_v6.html" allow="geolocation" style="width:100%;height:640px;border:1px solid var(--line);border-radius:10px;margin-top:8px"></iframe>
+  <div class="dim">Ricerca sull'ellisse Monte Carlo del pallone scelto. Il file Ricerca_sonda_GPS_automatico.html deve essere nel repository.</div>
+  <iframe id="searchFrame" src="Ricerca_sonda_GPS_automatico.html" allow="geolocation" style="width:100%;height:640px;border:1px solid var(--line);border-radius:10px;margin-top:8px"></iframe>
 </div>
 <div class="card">
   <div class="dim">Debug SondeHub (posizioni)</div>
@@ -1317,6 +1317,19 @@ function updateMapNextLaunch() {
   if (nl.landing) L.circleMarker([nl.landing.lat, nl.landing.lon], { radius: 6, color: COL_DESC, fillOpacity: .6 }).bindTooltip("Atterraggio previsto").addTo(mapLayer);
   if (mapFitFor !== "next") { mapObj.fitBounds(line.getBounds(), { padding: [20, 20] }); mapFitFor = "next"; }
 }
+// v58: l'ellisse Monte Carlo del pallone scelto va alla pagina di ricerca incorporata
+let lastEllipseKey = null;
+function sendEllipseToSearch() {
+  const f = $("searchFrame");
+  if (!f || !f.contentWindow || !chosen) return;
+  const lc = landCache[chosen];
+  if (!lc || !lc.res) return;
+  const r = lc.res;
+  const key = [chosen, r.lat.toFixed(6), r.lon.toFixed(6), Math.round(r.semiMajor90), Math.round(r.semiMinor90), Math.round(r.bearing)].join("|");
+  if (key === lastEllipseKey) return;
+  lastEllipseKey = key;
+  f.contentWindow.postMessage({ type: "ellisse", lat: r.lat, lon: r.lon, a: r.semiMajor90, b: r.semiMinor90, ang: r.bearing }, "*");
+}
 function updateMap() {
   if (!chosen) { updateMapNextLaunch(); return; }
   if ($("source").value !== "live") return;
@@ -1389,6 +1402,7 @@ function updateMap() {
     if(fitLayer&&fitNow)fitLayer.getBounds().extend(walk.getBounds());
   }
   if(fitLayer&&fitNow){mapObj.fitBounds(fitLayer.getBounds(),{padding:[20,20]});fitNow=false;}
+  sendEllipseToSearch();
   setTimeout(() => mapObj.invalidateSize(), 0);
 }
 // v51: posizione GPS del telefono sulla mappa. Il browser non espone satelliti né RSSI.
