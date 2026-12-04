@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Ricerca sonda v5</title>
+<title>Ricerca sonda v6 (automatico)</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
 <style>
 :root{color-scheme:dark;--bg:#0b1020;--card:#131a2e;--txt:#e8ecf5;--mut:#8a94ad;--acc:#f5a623}
@@ -70,7 +70,8 @@ const P = { lat: NaN, lon: NaN, a: 50, b: 10, ang: 90, vis: 10, gap: 12, cs: 5, 
 let lastFix = null, pos = null, prevPos = null, prevGood = null, moveHeading = null, devHeading = null;
 let trail = [], covered = new Set(), target = new Set(), strips = [], cellRects = {};
 let activeStrip = null, stripCursor = 0;
-let probe = null, probeMarker = null, revealed = false;
+let probe = null, probeMarker = null, revealed = false, probeAt = null;
+let attempts = [];
 let voiceOn = true, soundOn = true, actx = null, watchId = null;
 let lastKey = '', lastTime = 0;
 
@@ -339,7 +340,7 @@ function update() {
 
   if (probe) {
     const dp = Math.hypot(pos.x - probe.x, pos.y - probe.y);
-    if (dp <= 5) near.textContent = 'SONDA VICINA: ' + dp.toFixed(1) + ' m';
+    if (dp <= 5) near.textContent = 'SONDA VICINA';
   }
 
   let st = activeStrip ? activeStrip.st : nextStrip();
@@ -403,6 +404,7 @@ function update() {
 
 // --- sonda segreta e suono ---------------------------------------------
 function newProbe() {
+  probeAt = Date.now();
   if (!strips.length) { $('probeInfo').textContent = 'Genera prima la ricerca.'; return; }
   let t, s;
   do { t = (Math.random() * 2 - 1) * P.a; s = (Math.random() * 2 - 1) * P.b; }
@@ -460,13 +462,30 @@ $('found').onclick = () => {
   if (!probe) { $('probeInfo').textContent = 'Genera prima la sonda.'; return; }
   if (!trail.length) { $('probeInfo').textContent = 'Nessun percorso registrato.'; return; }
   const d = Math.min(...trail.map(p => Math.hypot(p.x - probe.x, p.y - probe.y)));
+  const min = probeAt ? ((Date.now() - probeAt) / 60000) : null;
+  attempts.push({ minuti: min, distanza: d, visibile: d <= P.vis, ora: new Date().toLocaleTimeString('it-IT') });
+  localStorage.setItem('ricerca_tentativi', JSON.stringify(attempts));
+  const righe = attempts.map((t, i) => (i + 1) + '. ' + t.ora + ' · ' + (t.minuti === null ? '?' : t.minuti.toFixed(1)) + ' min · distanza minima ' + t.distanza.toFixed(1) + ' m · ' + (t.visibile ? 'entro visibilità' : 'fuori visibilità')).join('\n');
   $('probeInfo').textContent = (d <= P.vis ? 'Sonda entro la visibilità teorica del percorso' : 'Sonda fuori dalla visibilità teorica del percorso') +
-    ' (distanza minima ' + d.toFixed(1) + ' m). Test geometrico, non prova di rilevamento.';
+    ' (distanza minima ' + d.toFixed(1) + ' m). Test geometrico, non prova di rilevamento.\n\nTentativi:\n' + righe;
 };
 
 soundLoop();
 update();
 startGPS(); // Avvio automatico: il GPS resta attivo finché la pagina rimane aperta.
+
+// v58: quando è incorporata nella pagina principale, l'ellisse arriva dal modello Monte Carlo
+// del pallone scelto. In questa modalità la sonda segreta di test non serve.
+window.addEventListener('message', e => {
+  const d = e.data;
+  if (!d || d.type !== 'ellisse') return;
+  if (!Number.isFinite(d.lat) || !Number.isFinite(d.lon) || !(d.a > 0) || !(d.b > 0)) return;
+  $('lat').value = d.lat.toFixed(6); $('lon').value = d.lon.toFixed(6);
+  $('a').value = Math.max(d.a, d.b).toFixed(1); $('b').value = Math.min(d.a, d.b).toFixed(1);
+  $('ang').value = (Number(d.ang) || 0).toFixed(0);
+  ['newProbe', 'reveal'].forEach(id => { const el = $(id); if (el) el.style.display = 'none'; });
+  build();
+});
 </script>
 </body>
 </html>
